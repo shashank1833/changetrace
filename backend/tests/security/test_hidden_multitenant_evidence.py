@@ -1,9 +1,11 @@
 import uuid
+
 import pytest
 from starlette.testclient import TestClient
-from apps.api.changetrace_api.main import app
+
 from apps.api.changetrace_api.database import SessionLocal, create_schema
-from apps.api.changetrace_api.models import Organization, Repository, RepositorySnapshot, EvidenceRecord
+from apps.api.changetrace_api.main import app
+from apps.api.changetrace_api.models import EvidenceRecord, Organization, Repository, RepositorySnapshot
 from services.retention.service import RetentionService
 
 
@@ -28,8 +30,12 @@ def test_multitenant_evidence_collision_prevention():
         org2 = Organization(id=org2_id, name="Org 2")
         repo1 = Repository(id=repo1_id, organization_id=org1_id, name="Repo 1", default_branch="main")
         repo2 = Repository(id=repo2_id, organization_id=org2_id, name="Repo 2", default_branch="main")
-        snap1 = RepositorySnapshot(id=snap1_id, repository_id=repo1_id, commit_sha="a" * 40, version="0.1.0", status="VALID")
-        snap2 = RepositorySnapshot(id=snap2_id, repository_id=repo2_id, commit_sha="b" * 40, version="0.1.0", status="VALID")
+        snap1 = RepositorySnapshot(
+            id=snap1_id, repository_id=repo1_id, commit_sha="a" * 40, version="0.1.0", status="VALID"
+        )
+        snap2 = RepositorySnapshot(
+            id=snap2_id, repository_id=repo2_id, commit_sha="b" * 40, version="0.1.0", status="VALID"
+        )
         
         # Org 1 has evidence with shared_ev_id
         ev1 = EvidenceRecord(

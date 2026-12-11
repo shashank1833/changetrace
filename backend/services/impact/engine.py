@@ -59,7 +59,8 @@ class ImpactEngine:
             for term, files in identity_files.items()
             if len(files) >= 10 or (len(files) >= 4 and len(files) / max(1, len(repository_files)) >= 0.50)
         }
-        # If all constituent sub-tokens of a snake_case compound belong to domain terms, the compound is also a domain term
+        # If all constituent sub-tokens of a snake_case compound belong to domain terms, the compound is also a
+        # domain term.
         expanded_domain = set(domain_terms)
         for term in terms:
             parts = term.split("_")
@@ -111,9 +112,6 @@ class ImpactEngine:
             concepts = {self._concept(term) for term in meaningful_matches if term != "return" or allow_return}
             identity_concepts = {
                 self._concept(term) for term in symbol_matches - domain_terms if term != "return" or allow_return
-            }
-            content_concepts = {
-                self._concept(term) for term in content_matches - domain_terms if term != "return"
             }
             corroborated = len(concepts) >= 2 and len(identity_concepts) >= 1
             explicit_state_reference = self._explicit_state_reference(component, all_matches, intent)

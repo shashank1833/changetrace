@@ -1,4 +1,5 @@
 import sys
+
 from services.repository_analysis.sandbox import ParserSandbox
 
 
@@ -21,5 +22,5 @@ def test_sandbox_does_not_set_process_wide_cpu_limit(monkeypatch):
     sandbox.apply_process_limits()
 
     # Verify RLIMIT_CPU was NOT set (to prevent server killing)
-    for res, lim in calls:
+    for res, _lim in calls:
         assert res != 0, "RLIMIT_CPU must not be applied to the shared server process"

@@ -104,9 +104,6 @@ class RiskEngine:
         confidence = min(0.98, 0.45 + min(len(evidence), 8) * 0.05 + min(len(rules), 3) * 0.05)
         central = sorted(components, key=lambda c: (distances.get(c.id, 9), -len(c.evidence_ids)))[:8]
         central_component = central[0]
-        all_text = " ".join(f"{c.name} {c.location.file}" for c in central).lower()
-        has_state = bool(state_machines or ComponentType.STATE in boundary_types or transition_count > 0 or "state" in names)
-
         intent_terms = set()
         if intent:
             intent_terms.update(getattr(intent, "entities", []))
@@ -118,23 +115,47 @@ class RiskEngine:
 
         claim_terms: set[str] = set()
         if "refund" in intent_terms or (not intent and "refund" in names):
-            claim = "The proposed refund change may bypass or conflict with current refund eligibility and processing conditions."
+            claim = (
+                "The proposed refund change may bypass or conflict with current refund eligibility and processing "
+                "conditions."
+            )
             title = "Refund processing change path requires explicit verification"
             claim_terms = {"refund", "eligible", "eligibility", "condition"}
-        elif "currency" in intent_terms or "fx" in intent_terms or "settlement" in intent_terms or (not intent and ("currency" in names or "fx" in names)):
-            claim = "The proposed currency settlement change affects automated FX conversion, fee calculation, and dependent processing paths."
+        elif (
+            "currency" in intent_terms
+            or "fx" in intent_terms
+            or "settlement" in intent_terms
+            or (not intent and ("currency" in names or "fx" in names))
+        ):
+            claim = (
+                "The proposed currency settlement change affects automated FX conversion, fee calculation, and "
+                "dependent processing paths."
+            )
             title = "Foreign currency and FX settlement change path requires verification"
             claim_terms = {"currency", "fx", "settlement", "fee"}
         elif "fee" in intent_terms or (not intent and "fee" in names):
             claim = "The proposed fee change affects fee service calculation and payment adjustments."
             title = "State transition and fee processing change path requires verification"
             claim_terms = {"fee", "payment", "state", "transition"}
-        elif "authorization" in names or "permission" in names or "authorization" in intent_terms or "permission" in intent_terms:
-            claim = f"The requested authorization change affects the existing {central_component.name} change path and condition checks."
+        elif (
+            "authorization" in names
+            or "permission" in names
+            or "authorization" in intent_terms
+            or "permission" in intent_terms
+        ):
+            claim = (
+                f"The requested authorization change affects the existing {central_component.name} change path "
+                "and condition checks."
+            )
             title = "Authorization change path requires verification"
             claim_terms = {"authorization", "permission", "access", "condition"}
-        elif bool(intent and getattr(intent, "states_added", None)) or bool(intent_terms & {"state", "transition", "pause", "paused"}):
-            claim = f"The proposed state transition and status change in {central_component.name} introduces unverified lifecycle paths."
+        elif bool(intent and getattr(intent, "states_added", None)) or bool(
+            intent_terms & {"state", "transition", "pause", "paused"}
+        ):
+            claim = (
+                f"The proposed state transition and status change in {central_component.name} "
+                "introduces unverified lifecycle paths."
+            )
             title = f"State transition and {central_component.name} change path requires verification"
             claim_terms = {"state", "status", "transition", "lifecycle", central_component.name.lower()}
         else:

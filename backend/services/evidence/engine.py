@@ -25,7 +25,9 @@ class EvidenceEngine:
                 evidence.model_copy(
                     update={
                         "strength": strengths[evidence.id],
-                        "quality_score": self.quality_score(evidence, strengths[evidence.id], intent=intent) if valid else 0.0,
+                        "quality_score": (
+                            self.quality_score(evidence, strengths[evidence.id], intent=intent) if valid else 0.0
+                        ),
                         "status": "VALID" if valid else "INVALID",
                     }
                 )
@@ -141,7 +143,11 @@ class EvidenceEngine:
     @staticmethod
     def supports_claim(evidence: Evidence, claim: str) -> bool:
         """Require claim/evidence concept overlap; provenance alone is not support."""
-        if evidence.location.symbol and len(evidence.location.symbol) >= 3 and evidence.location.symbol.lower() in claim.lower():
+        if (
+            evidence.location.symbol
+            and len(evidence.location.symbol) >= 3
+            and evidence.location.symbol.lower() in claim.lower()
+        ):
             return True
         ignored = {
             "the", "this", "that", "with", "from", "into", "existing", "proposed",

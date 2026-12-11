@@ -43,7 +43,12 @@ class TestGapEngine:
             specs.append((category, expected, priority, terms))
 
         # Baseline happy path is an essential requirement for any change
-        add("happy path", f"the proposed change succeeds under valid inputs for {entity}", Severity.HIGH, {"happy", "success", "succeeds", "valid"})
+        add(
+            "happy path",
+            f"the proposed change succeeds under valid inputs for {entity}",
+            Severity.HIGH,
+            {"happy", "success", "succeeds", "valid"},
+        )
 
         if (
             words & {"prevent", "reject", "fails", "failed", "cannot", "invalid", "stop", "denied"}
@@ -57,10 +62,31 @@ class TestGapEngine:
                 "negative path",
                 "an invalid change or missing required parameter is rejected without side effects",
                 Severity.HIGH,
-                {"invalid", "reject", "cannot", "raises", "denied", "failure", "validate", "validation", "missing", "required"},
+                {
+                    "invalid",
+                    "reject",
+                    "cannot",
+                    "raises",
+                    "denied",
+                    "failure",
+                    "validate",
+                    "validation",
+                    "missing",
+                    "required",
+                },
             )
 
-        if words & {"required", "mandatory", "validate", "validation", "field", "param", "parameter", "schema", "format"}:
+        if words & {
+            "required",
+            "mandatory",
+            "validate",
+            "validation",
+            "field",
+            "param",
+            "parameter",
+            "schema",
+            "format",
+        }:
             add(
                 "input validation",
                 f"malformed, missing, or empty {entity} inputs are rejected with validation error",
@@ -76,7 +102,17 @@ class TestGapEngine:
                 {"caller", "client", "frontend", "contract", "send", "payload", "page"},
             )
 
-        if words & {"engine", "service", "calc", "calculate", "calculating", "calculation", "downstream", "process", "use"}:
+        if words & {
+            "engine",
+            "service",
+            "calc",
+            "calculate",
+            "calculating",
+            "calculation",
+            "downstream",
+            "process",
+            "use",
+        }:
             add(
                 "downstream consumption",
                 f"downstream engine/calculation correctly processes and incorporates {entity} inputs",
@@ -274,7 +310,17 @@ class TestGapEngine:
             "state transition": {"transition", "parameterized"},
             "integration failure": {"integration", "timeout", "failure"},
             "negative path": {"raises", "denied", "invalid", "reject", "failure"},
-            "input validation": {"validate", "validation", "invalid", "missing", "required", "raises", "status_code", "400", "422"},
+            "input validation": {
+                "validate",
+                "validation",
+                "invalid",
+                "missing",
+                "required",
+                "raises",
+                "status_code",
+                "400",
+                "422",
+            },
             "caller contract": {"caller", "contract", "client", "frontend", "consumer"},
             "downstream consumption": {"engine", "calc", "calculate", "process", "downstream"},
             "authorization": {"authorization", "permission", "owner", "owned", "denied"},
@@ -288,7 +334,9 @@ class TestGapEngine:
             explicit = bool(tokens & terms)
             equivalent_behavior = bool(tokens & equivalent)
             positive_behavior = category == "happy path" and calls_target and qualifier_matched
-            if has_assertion and calls_target and qualifier_matched and (explicit or equivalent_behavior or positive_behavior):
+            if has_assertion and calls_target and qualifier_matched and (
+                explicit or equivalent_behavior or positive_behavior
+            ):
                 return CoverageStatus.COVERED
             if calls_target and (has_assertion or explicit or equivalent_behavior):
                 partial = True

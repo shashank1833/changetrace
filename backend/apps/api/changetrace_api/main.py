@@ -317,7 +317,9 @@ def create_repository(
         raise HTTPException(422, "source_path or github_url is required")
     raw_source = payload.source_path.strip() if payload.source_path else None
     github_url = payload.github_url.strip() if payload.github_url else None
-    if raw_source and (raw_source.startswith("https://") or raw_source.startswith("http://") or raw_source.startswith("git@")):
+    if raw_source and (
+        raw_source.startswith("https://") or raw_source.startswith("http://") or raw_source.startswith("git@")
+    ):
         github_url = raw_source
         raw_source = None
     repository = Repository(
@@ -357,13 +359,24 @@ def sync_repository(
     repo = _tenant_get(session, Repository, str(repository_id), principal)
     from services.repository_analysis import SnapshotService
 
-    if repo.source_path and not (repo.source_path.startswith("https://") or repo.source_path.startswith("http://") or repo.source_path.startswith("git@")):
+    if repo.source_path and not (
+        repo.source_path.startswith("https://")
+        or repo.source_path.startswith("http://")
+        or repo.source_path.startswith("git@")
+    ):
         try:
             safe_path = _safe_local_path(repo.source_path)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         snapshot = SnapshotService().from_local(safe_path)
-    elif repo.github_url or (repo.source_path and (repo.source_path.startswith("https://") or repo.source_path.startswith("http://") or repo.source_path.startswith("git@"))):
+    elif repo.github_url or (
+        repo.source_path
+        and (
+            repo.source_path.startswith("https://")
+            or repo.source_path.startswith("http://")
+            or repo.source_path.startswith("git@")
+        )
+    ):
         url = repo.github_url or repo.source_path
         snapshot = SnapshotService().clone_github(url, workspace_root=_snapshot_storage_root())
         repo.source_path = str(snapshot.path)
@@ -537,7 +550,6 @@ def _run_analysis_job(job_id: str) -> None:
             job.status, job.progress = AnalysisStatus.VERIFICATION.value, "90"
             session.commit()
             existing_snap = session.get(RepositorySnapshot, result.snapshot_id)
-            final_snap_id = result.snapshot_id
             if existing_snap is None:
                 session.add(
                     RepositorySnapshot(
@@ -550,7 +562,6 @@ def _run_analysis_job(job_id: str) -> None:
                 )
             elif existing_snap.repository_id != repository.id:
                 scoped_id = f"snap-{repository.id[:8]}-{result.snapshot_id[5:]}"
-                final_snap_id = scoped_id
                 if session.get(RepositorySnapshot, scoped_id) is None:
                     session.add(
                         RepositorySnapshot(
@@ -864,7 +875,9 @@ def create_finding_feedback(
     finding_ids.update(item["scenario_id"] for item in run.result.get("test_gaps", []))
     if finding_id not in finding_ids:
         raise HTTPException(404, "Finding not found")
-    normalized_decision = "ACCEPTED" if payload.decision.upper() in {"CONFIRM", "ACCEPTED"} else payload.decision.upper()
+    normalized_decision = (
+        "ACCEPTED" if payload.decision.upper() in {"CONFIRM", "ACCEPTED"} else payload.decision.upper()
+    )
     existing_feedback = session.scalar(
         select(FindingFeedback).where(
             FindingFeedback.analysis_id == run.id,
@@ -876,7 +889,11 @@ def create_finding_feedback(
         existing_feedback.decision = normalized_decision
         existing_feedback.reason = payload.reason
         session.commit()
-        return {"id": existing_feedback.id, "decision": existing_feedback.decision, "created_at": existing_feedback.created_at}
+        return {
+            "id": existing_feedback.id,
+            "decision": existing_feedback.decision,
+            "created_at": existing_feedback.created_at,
+        }
 
     feedback = FindingFeedback(
         organization_id=str(principal.organization_id),
@@ -1038,7 +1055,9 @@ def _safe_local_path(source_path: str) -> Path:
                 sensitive_parts = {".env", ".git", "credentials", "secrets"}
                 if any(part in sensitive_parts or part.startswith(".env") for part in repo_candidate.parts):
                     raise ValueError("Access to server configuration files is restricted")
-                if repo_candidate.exists() and (repo_candidate == candidate_root or candidate_root in repo_candidate.parents):
+                if repo_candidate.exists() and (
+                    repo_candidate == candidate_root or candidate_root in repo_candidate.parents
+                ):
                     return repo_candidate
     raise ValueError("Repository path is outside configured repository roots")
 

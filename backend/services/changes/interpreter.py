@@ -50,7 +50,9 @@ class ChangeInterpreter:
             if any(term in c.lower() for term in ("should", "trigger", "allow", "be refunded", "become"))
         ]
         if not entities:
-            entities = sorted({self._singular(w) for w in words if w not in STOP_WORDS and len(w) >= 3 and not w.isdigit()})[:8]
+            entities = sorted(
+                {self._singular(w) for w in words if w not in STOP_WORDS and len(w) >= 3 and not w.isdigit()}
+            )[:8]
         return ChangeIntent(
             entities=entities,
             actions=actions,

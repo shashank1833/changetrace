@@ -13,7 +13,12 @@ def test_split_sql_statements_handles_postgresql_rls_and_dollar_quotes():
     """Verify that PostgreSQL RLS migration with DO $$ block is parsed cleanly into executable statements."""
     from pathlib import Path
 
-    rls_path = Path("backend/infrastructure/migrations/versions/004_row_level_security.sql") if Path("backend/infrastructure/migrations/versions/004_row_level_security.sql").exists() else Path("infrastructure/migrations/versions/004_row_level_security.sql")
+    migration_path = Path("backend/infrastructure/migrations/versions/004_row_level_security.sql")
+    rls_path = (
+        migration_path
+        if migration_path.exists()
+        else Path("infrastructure/migrations/versions/004_row_level_security.sql")
+    )
     content = rls_path.read_text(encoding="utf-8")
     stmts = split_sql_statements(content)
 
@@ -29,7 +34,10 @@ def test_split_sql_statements_handles_postgresql_rls_and_dollar_quotes():
         "audit_logs",
     )
     for table in target_tables:
-        assert any(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY" in s and "FORCE ROW LEVEL SECURITY" in s for s in alter_stmts)
+        assert any(
+            f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY" in statement and "FORCE ROW LEVEL SECURITY" in statement
+            for statement in alter_stmts
+        )
 
 
     do_stmt = [s for s in stmts if s.startswith("DO $$")][0]
@@ -165,7 +173,12 @@ def test_split_sql_statements_handles_extended_rls():
     """Verify that extended RLS migration (006) parses cleanly with FORCE RLS on users, installations, deliveries."""
     from pathlib import Path
 
-    rls_path = Path("backend/infrastructure/migrations/versions/006_row_level_security_extended.sql") if Path("backend/infrastructure/migrations/versions/006_row_level_security_extended.sql").exists() else Path("infrastructure/migrations/versions/006_row_level_security_extended.sql")
+    migration_path = Path("backend/infrastructure/migrations/versions/006_row_level_security_extended.sql")
+    rls_path = (
+        migration_path
+        if migration_path.exists()
+        else Path("infrastructure/migrations/versions/006_row_level_security_extended.sql")
+    )
     content = rls_path.read_text(encoding="utf-8")
     stmts = split_sql_statements(content)
 
@@ -174,7 +187,10 @@ def test_split_sql_statements_handles_extended_rls():
     alter_stmts = [s for s in stmts if s.startswith("ALTER TABLE")]
     target_tables = ("users", "github_installations", "github_webhook_deliveries")
     for table in target_tables:
-        assert any(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY" in s and "FORCE ROW LEVEL SECURITY" in s for s in alter_stmts)
+        assert any(
+            f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY" in statement and "FORCE ROW LEVEL SECURITY" in statement
+            for statement in alter_stmts
+        )
 
     do_stmt = [s for s in stmts if s.startswith("DO $$")][0]
     assert "CREATE POLICY tenant_isolation_users ON users" in do_stmt

@@ -1,34 +1,28 @@
-import os
-import re
-import tempfile
 import uuid
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from apps.api.changetrace_api.config import Settings
-from apps.api.changetrace_api.main import _safe_local_path, _set_security_headers, app
-from apps.api.changetrace_api.security import Principal, authenticate_websocket
 from changetrace_schemas import (
     AnalysisResult,
     ChangeDecision,
     ChangeIntent,
-    CoverageStatus,
     DecisionStatus,
-    Evidence,
     EvidenceStrength,
-    EvidenceType,
     ImpactSummary,
     RepositoryCreate,
     Risk,
     RiskFactors,
     Severity,
-    SourceLocation,
     SupportStatus,
 )
 from fastapi import HTTPException, Response
+
+from apps.api.changetrace_api.config import Settings
+from apps.api.changetrace_api.main import _safe_local_path, _set_security_headers, app
+from apps.api.changetrace_api.security import authenticate_websocket
 from infrastructure.migrations.runner import split_sql_statements
-from services.github.checks import GitHubChecksService, _validate_pr_number, _validate_repo_full_name
+from services.github.checks import _validate_pr_number, _validate_repo_full_name
 from services.llm.client import OpenAICompatibleClient
 from services.reporting.exporter import ReportExporter
 from services.repository_analysis.analyzer import IndexedRepository, RepositoryAnalyzer
@@ -311,7 +305,11 @@ def test_docker_compose_and_nginx_security_configurations():
     compose_text = compose_path.read_text(encoding="utf-8")
     assert 'ports: ["127.0.0.1:5173:80"]' in compose_text
 
-    nginx_path = Path("frontend/nginx.conf") if Path("frontend/nginx.conf").exists() else Path("infrastructure/docker/nginx.conf")
+    nginx_path = (
+        Path("frontend/nginx.conf")
+        if Path("frontend/nginx.conf").exists()
+        else Path("infrastructure/docker/nginx.conf")
+    )
     nginx_text = nginx_path.read_text(encoding="utf-8")
     assert "server_tokens off;" in nginx_text
     assert 'proxy_set_header Upgrade $http_upgrade;' in nginx_text
@@ -322,7 +320,12 @@ def test_docker_compose_and_nginx_security_configurations():
 
 def test_migration_007_defines_rls_for_snapshots_evidence_and_artifacts():
     """Verify that migration 007 enables RLS for repository_snapshots, evidence, and analysis_artifacts."""
-    mig_path = Path("backend/infrastructure/migrations/versions/007_row_level_security_artifacts_evidence.sql") if Path("backend/infrastructure/migrations/versions/007_row_level_security_artifacts_evidence.sql").exists() else Path("infrastructure/migrations/versions/007_row_level_security_artifacts_evidence.sql")
+    migration_path = Path("backend/infrastructure/migrations/versions/007_row_level_security_artifacts_evidence.sql")
+    mig_path = (
+        migration_path
+        if migration_path.exists()
+        else Path("infrastructure/migrations/versions/007_row_level_security_artifacts_evidence.sql")
+    )
     content = mig_path.read_text(encoding="utf-8")
     stmts = split_sql_statements(content)
     alter_stmts = [s for s in stmts if s.startswith("ALTER TABLE")]

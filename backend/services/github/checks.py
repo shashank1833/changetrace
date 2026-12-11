@@ -25,7 +25,7 @@ def _validate_pr_number(pr_number: int) -> int:
             raise ValueError()
         return num
     except (ValueError, TypeError):
-        raise ValueError(f"Invalid PR number: {pr_number}. Expected positive integer.")
+        raise ValueError(f"Invalid PR number: {pr_number}. Expected positive integer.") from None
 
 
 class GitHubChecksService:

@@ -105,7 +105,9 @@ def current_principal(
     settings = get_settings()
     if changetrace_session:
         with SessionLocal() as session:
-            web_session = session.scalar(select(WebSession).where(WebSession.token_hash == _digest(changetrace_session)))
+            web_session = session.scalar(
+                select(WebSession).where(WebSession.token_hash == _digest(changetrace_session))
+            )
             if web_session and web_session.expires_at > int(time.time()):
                 user = session.get(User, web_session.user_id)
                 if user:
