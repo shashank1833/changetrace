@@ -50,7 +50,12 @@ class GitHubAppService:
         if self.redis_client is None and getattr(settings, "redis_url", None):
             try:
                 from redis import Redis
-                self.redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
+                self.redis_client = Redis.from_url(
+                    settings.redis_url,
+                    decode_responses=True,
+                    socket_connect_timeout=0.5,
+                    socket_timeout=0.5,
+                )
             except Exception:
                 self.redis_client = None
 

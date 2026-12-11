@@ -1,33 +1,33 @@
 .PHONY: install dev-api dev-web test lint typecheck build benchmark docker-up
 install:
 	python -m pip install -e ".[dev,analysis]"
-	cd apps/web && npm install
+	cd frontend && npm install
 
 dev-api:
-	uvicorn changetrace_api.main:app --app-dir apps/api --reload
+	python -m uvicorn changetrace_api.main:app --app-dir backend/apps/api --reload
 
 dev-web:
-	cd apps/web && npm run dev
+	cd frontend && npm run dev
 
 test:
-	pytest --cov --cov-report=term-missing
+	python -m pytest --cov --cov-report=term-missing
 
 lint:
-	ruff check .
+	python -m ruff check .
+	cd frontend && npm run lint
 
 typecheck:
-	mypy packages/schemas/changetrace_schemas services workers/analysis apps/api/changetrace_api
-	cd apps/web && npx tsc --noEmit
+	python -m mypy backend/packages/schemas/changetrace_schemas backend/services backend/workers/analysis backend/apps/api/changetrace_api
 
 build:
-	cd apps/web && npm run build
+	cd frontend && npm run build
 
 benchmark:
-	pytest tests/evaluation/test_benchmark.py -m evaluation -vv
-	python tests/evaluation/benchmark/run.py
+	python -m pytest backend/tests/evaluation/test_benchmark.py -m evaluation -vv
+	python backend/tests/evaluation/benchmark/run.py
 
 e2e:
-	cd apps/web && npm run test:e2e
+	cd frontend && npm run test:e2e
 
 docker-up:
 	docker compose up --build

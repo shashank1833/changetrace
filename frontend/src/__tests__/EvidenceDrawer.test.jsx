@@ -1,10 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { EvidenceDrawer } from '../components/EvidenceDrawer'
-import type { Evidence } from '../types'
 
 describe('EvidenceDrawer Component', () => {
-  const mockEvidence: Evidence = {
+  const mockEvidence = {
     id: 'ev-1',
     repository_id: 'repo-abc',
     repository_snapshot_id: 'snap-123',

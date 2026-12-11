@@ -1,5 +1,7 @@
-import pytest
 from pathlib import Path
+
+import pytest
+
 from apps.api.changetrace_api.main import _safe_local_path
 
 

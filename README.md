@@ -5,12 +5,12 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-3.12%2B-blue?logo=python&logoColor=white" alt="Python 3.12+" />
+  <img src="https://img.shields.io/badge/Python-3.11%2B-blue?logo=python&logoColor=white" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black" alt="React 19" />
-  <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/JavaScript-ES2022-F7DF1E?logo=javascript&logoColor=black" alt="JavaScript" />
   <img src="https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-336791?logo=postgresql&logoColor=white" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/Tests-170%20passed-brightgreen?logo=pytest&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-171%2B%20passed-brightgreen?logo=pytest&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(RLS)-success" alt="Security Hardened" />
 </p>
 
@@ -48,31 +48,39 @@ changetrace/
 │   │   ├── github/                      # Check runs, comments, and webhook processor
 │   │   ├── graph/                       # NetworkX repository dependency graph
 │   │   ├── impact/                      # Multi-hop impact analysis engine
+│   │   ├── llm/                         # Optional OpenAI-compatible semantic client
+│   │   ├── reporting/                   # JSON and Markdown report exporters
 │   │   ├── repository_analysis/         # Tree-sitter & AST parsers, diff engine
 │   │   ├── retention/                   # Safe tenant data pruning & secret redaction
 │   │   ├── risks/                       # Deterministic risk & factor scoring
 │   │   ├── state_machines/              # State transition discovery & validations
-│   │   └── test_gaps/                   # Test scenario & regression coverage engine
+│   │   ├── test_gaps/                   # Test scenario & regression coverage engine
+│   │   └── verification/                # Deterministic output verification
 │   ├── workers/                         # Background asynchronous RQ worker pipelines
 │   ├── packages/                        # Shared Pydantic schemas (changetrace_schemas)
 │   ├── infrastructure/                  # PostgreSQL RLS migrations & container specs
-│   ├── tests/                           # Unit, integration, security & benchmark tests
+│   ├── tests/                           # Unit, integration, security, benchmark & E2E tests
 │   └── pyproject.toml                   # Backend dependencies & tool configurations
 │
-├── frontend/                            # React + TypeScript Web Application
+├── frontend/                            # React + JavaScript Web Application
 │   ├── src/                             # React 19 application source code
+│   │   ├── __tests__/                   # Vitest unit and component test suites
 │   │   ├── components/                  # Impact graph (React Flow), evidence drawer, dashboard
-│   │   ├── lib/                         # API client & WebSocket streaming
+│   │   ├── lib/                         # API client
 │   │   ├── styles.css                   # Responsive layout & theme styles
-│   │   └── App.tsx                      # Main application UI
+│   │   ├── App.jsx                      # Main application UI
+│   │   └── main.jsx                     # Application entry point
 │   ├── Dockerfile                       # Multi-stage production container build (Vite + Nginx)
+│   ├── eslint.config.js                 # ESLint configuration
 │   ├── nginx.conf                       # Production Nginx reverse-proxy & security headers
 │   ├── package.json                     # Frontend scripts & dependencies
-│   └── vite.config.ts                   # Vite bundler configuration
+│   ├── playwright.config.js             # Playwright E2E test configuration
+│   └── vite.config.js                   # Vite & Vitest configuration
 │
-├── docker-compose.yml                   # Local containerized development orchestration
-├── docker-compose.prod.yml              # Production container orchestration
+├── docker-compose.yml                   # Local containerized orchestration
+├── Makefile                             # Common dev, test, lint, and build targets
 ├── pyproject.toml                       # Root project metadata & test discovery
+├── requirements.txt                     # Pinned Python dependencies
 ├── .env.example                         # Environment configuration template
 └── README.md
 ```
@@ -120,13 +128,13 @@ docker compose up -d --build
 
 ### Option B: Local Development Setup
 
-#### 1. Backend Setup (Python 3.12+)
+#### 1. Backend Setup (Python 3.11+)
 ```bash
-# Install backend in editable mode with development dependencies
-python -m pip install -e ".[dev]"
+# Install backend in editable mode with development and Tree-sitter analysis dependencies
+python -m pip install -e ".[dev,analysis]"
 
-# Start the API server
-uvicorn backend.apps.api.changetrace_api.main:app --reload --port 8000
+# Start the API server (with backend paths on PYTHONPATH)
+uvicorn changetrace_api.main:app --app-dir backend/apps/api --reload --port 8000
 ```
 
 #### 2. Frontend Setup (Node 20+)
@@ -141,10 +149,10 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 
 ## Testing & Quality Assurance
 
-ChangeTrace maintains automated test coverage across unit logic, live integration flows, evaluations, and security loophole penetration:
+ChangeTrace maintains automated test coverage across unit logic, integration flows, evaluations, security hardening, and browser end-to-end tests:
 
 ```bash
-# Run the complete test suite (170+ tests)
+# Run the complete backend test suite
 python -m pytest
 
 # Run security test suites specifically
@@ -153,26 +161,35 @@ python -m pytest backend/tests/security
 # Run integration tests
 python -m pytest backend/tests/integration
 
-# Run frontend tests
-cd frontend && npm test
+# Run frontend lint, unit tests, and production build
+cd frontend
+npm run lint
+npm test
+npm run build
+
+# Run Playwright end-to-end tests
+npm run test:e2e
 ```
 
 ### Test Suite Breakdown:
 - **Security Tests:** 41 / 41 passing (Multi-tenant RLS, auth hardening, path traversal, SSRF prevention)
-- **Unit Tests:** 112 / 112 passing (Impact precision, test gaps, state machines, AST parsing)
+- **Unit Tests:** 110 / 110 passing (Impact precision, test gaps, state machines, AST parsing)
 - **Evaluation Benchmark:** 5 / 5 passing (Deterministic accuracy on evaluation repositories)
-- **Integration Tests:** 12 passing (Database migration runner, API contracts, Redis RQ queue)
+- **Integration Tests:** 12 / 13 passing (Database migration runner, API contracts, Redis RQ queue; 1 live PostgreSQL RLS test skips when PostgreSQL is unavailable locally)
+- **Property & Reliability Tests:** 3 / 3 passing (Metamorphic invariance and determinism)
+- **Frontend Unit & Component Tests (Vitest):** 13 / 13 passing across 4 test files
+- **End-to-End Tests (Playwright):** 2 / 2 passing
 
 ---
 
 ## Production Deployment
 
-ChangeTrace supports production container deployment with PostgreSQL Row-Level Security, Redis worker queues, and reverse-proxy SSL configurations.
+ChangeTrace supports containerized deployment with PostgreSQL Row-Level Security, Redis worker queues, and Nginx reverse-proxy headers.
 
-For the full production deployment checklist, environment variables reference, and free domain/SSL setup, see the [**Production Deployment Guide**](docs/DEPLOYMENT.md).
+For environment variable requirements, GitHub OAuth setup, and HTTPS/domain configuration, see the [**Production Deployment Guide**](docs/DEPLOYMENT.md).
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+docker compose --env-file .env.production up -d --build
 ```
 
 ---

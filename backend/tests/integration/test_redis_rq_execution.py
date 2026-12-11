@@ -66,21 +66,33 @@ def test_redis_rq_queue_and_worker_execution_fakeredis():
 @pytest.mark.integration
 def test_redis_rq_queue_and_worker_execution_real_redis():
     """Live integration test against a running Redis container."""
+    import os
     import socket
 
     import redis
 
-    try:
-        s = socket.create_connection(("127.0.0.1", 6379), timeout=0.5)
-        s.close()
-    except (TimeoutError, ConnectionRefusedError, OSError):
-        pytest.skip("Live Redis is not accessible on localhost:6379; skipping live Redis execution.")
+    redis_url = os.environ.get("CHANGETRACE_TEST_REDIS_URL") or os.environ.get("CHANGETRACE_REDIS_URL")
+    if not redis_url:
+        try:
+            s = socket.create_connection(("127.0.0.1", 6379), timeout=0.5)
+            s.close()
+        except (TimeoutError, ConnectionRefusedError, OSError):
+            pytest.skip("Live Redis is not accessible on localhost:6379; skipping live Redis execution.")
+        redis_pw = os.environ.get("CHANGETRACE_REDIS_PASSWORD", "local-redis-pass")
+        redis_url = f"redis://:{redis_pw}@127.0.0.1:6379/0"
 
-    real_redis = redis.Redis.from_url("redis://127.0.0.1:6379/0")
+    real_redis = redis.Redis.from_url(redis_url)
     try:
         real_redis.ping()
     except Exception:
-        pytest.skip("Could not ping live Redis on localhost:6379; skipping live Redis execution.")
+        if "CHANGETRACE_TEST_REDIS_URL" not in os.environ:
+            try:
+                real_redis = redis.Redis.from_url("redis://127.0.0.1:6379/0")
+                real_redis.ping()
+            except Exception:
+                pytest.skip("Could not ping live Redis on localhost:6379; skipping live Redis execution.")
+        else:
+            pytest.skip("Could not ping live Redis on localhost:6379; skipping live Redis execution.")
 
     queue = Queue("changetrace-live-test", connection=real_redis)
 

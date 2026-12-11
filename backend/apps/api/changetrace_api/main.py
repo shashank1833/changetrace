@@ -317,7 +317,7 @@ def create_repository(
         raise HTTPException(422, "source_path or github_url is required")
     raw_source = payload.source_path.strip() if payload.source_path else None
     github_url = payload.github_url.strip() if payload.github_url else None
-    if raw_source and (raw_source.startswith("https://") or raw_source.startswith("http://") or raw_source.startswith("git@")):
+    if raw_source and raw_source.startswith(("https://", "http://", "git@")):
         github_url = raw_source
         raw_source = None
     repository = Repository(
@@ -357,13 +357,14 @@ def sync_repository(
     repo = _tenant_get(session, Repository, str(repository_id), principal)
     from services.repository_analysis import SnapshotService
 
-    if repo.source_path and not (repo.source_path.startswith("https://") or repo.source_path.startswith("http://") or repo.source_path.startswith("git@")):
+    is_remote_source = bool(repo.source_path and repo.source_path.startswith(("https://", "http://", "git@")))
+    if repo.source_path and not is_remote_source:
         try:
             safe_path = _safe_local_path(repo.source_path)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         snapshot = SnapshotService().from_local(safe_path)
-    elif repo.github_url or (repo.source_path and (repo.source_path.startswith("https://") or repo.source_path.startswith("http://") or repo.source_path.startswith("git@"))):
+    elif repo.github_url or is_remote_source:
         url = repo.github_url or repo.source_path
         snapshot = SnapshotService().clone_github(url, workspace_root=_snapshot_storage_root())
         repo.source_path = str(snapshot.path)
@@ -565,7 +566,7 @@ def _run_analysis_job(job_id: str) -> None:
                 id=str(result.analysis_id),
                 organization_id=job.organization_id,
                 change_request_id=change.id,
-                snapshot_id=result.snapshot_id,
+                snapshot_id=final_snap_id,
                 commit_sha=result.commit_sha,
                 analyzer_version=result.analyzer_version,
                 model_version=result.model_version,
@@ -573,11 +574,11 @@ def _run_analysis_job(job_id: str) -> None:
             )
             session.add(run)
             for evidence in result.evidence:
-                scoped_ev_id = f"{result.snapshot_id}:{evidence.id}"
+                scoped_ev_id = f"{final_snap_id}:{evidence.id}"
                 existing_unscoped = session.get(EvidenceRecord, evidence.id)
                 if existing_unscoped is None:
                     target_id = evidence.id
-                elif existing_unscoped.repository_snapshot_id == result.snapshot_id:
+                elif existing_unscoped.repository_snapshot_id == final_snap_id:
                     continue
                 elif session.get(EvidenceRecord, scoped_ev_id) is not None:
                     continue
@@ -587,7 +588,7 @@ def _run_analysis_job(job_id: str) -> None:
                 session.add(
                     EvidenceRecord(
                         id=target_id,
-                        repository_snapshot_id=result.snapshot_id,
+                        repository_snapshot_id=final_snap_id,
                         type=evidence.type.value,
                         file=evidence.location.file,
                         line_start=str(evidence.location.line_start),
@@ -864,7 +865,8 @@ def create_finding_feedback(
     finding_ids.update(item["scenario_id"] for item in run.result.get("test_gaps", []))
     if finding_id not in finding_ids:
         raise HTTPException(404, "Finding not found")
-    normalized_decision = "ACCEPTED" if payload.decision.upper() in {"CONFIRM", "ACCEPTED"} else payload.decision.upper()
+    upper_decision = payload.decision.upper()
+    normalized_decision = "ACCEPTED" if upper_decision in {"CONFIRM", "ACCEPTED"} else upper_decision
     existing_feedback = session.scalar(
         select(FindingFeedback).where(
             FindingFeedback.analysis_id == run.id,
@@ -876,7 +878,11 @@ def create_finding_feedback(
         existing_feedback.decision = normalized_decision
         existing_feedback.reason = payload.reason
         session.commit()
-        return {"id": existing_feedback.id, "decision": existing_feedback.decision, "created_at": existing_feedback.created_at}
+        return {
+            "id": existing_feedback.id,
+            "decision": existing_feedback.decision,
+            "created_at": existing_feedback.created_at,
+        }
 
     feedback = FindingFeedback(
         organization_id=str(principal.organization_id),
@@ -1038,7 +1044,8 @@ def _safe_local_path(source_path: str) -> Path:
                 sensitive_parts = {".env", ".git", "credentials", "secrets"}
                 if any(part in sensitive_parts or part.startswith(".env") for part in repo_candidate.parts):
                     raise ValueError("Access to server configuration files is restricted")
-                if repo_candidate.exists() and (repo_candidate == candidate_root or candidate_root in repo_candidate.parents):
+                in_root = repo_candidate == candidate_root or candidate_root in repo_candidate.parents
+                if repo_candidate.exists() and in_root:
                     return repo_candidate
     raise ValueError("Repository path is outside configured repository roots")
 

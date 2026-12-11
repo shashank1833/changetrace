@@ -1,5 +1,5 @@
 // Kept in the monorepo-level E2E suite; dependency is owned by the web package.
-import { expect, test } from '../../apps/web/node_modules/@playwright/test/index'
+import { expect, test } from '../../../frontend/node_modules/@playwright/test/index.mjs'
 
 test('business change simulation from repository through decision and export', async ({ page }) => {
   await page.goto('/')
@@ -43,5 +43,3 @@ test('precision and feedback dashboard navigation in live app', async ({ page })
   await expect(page.getByText(/Precision & Feedback Dashboard/i)).toBeVisible()
   await expect(page.getByText(/Precision by Finding Category/i)).toBeVisible()
 })
-
-

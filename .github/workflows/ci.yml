@@ -11,24 +11,23 @@ jobs:
         with: { python-version: '3.12', cache: pip }
       - run: pip install -e '.[dev]' pip-audit
       - run: ruff check .
-      - run: mypy packages/schemas/changetrace_schemas services workers/analysis apps/api/changetrace_api infrastructure tests
+      - run: mypy backend/packages/schemas/changetrace_schemas backend/services backend/workers/analysis backend/apps/api/changetrace_api backend/tests
       - run: pytest --cov --cov-report=xml
-      - run: python tests/evaluation/benchmark/run.py
-      - run: python tests/evaluation/cross_domain/run.py
-      - run: python tests/evaluation/held_out/run.py
+      - run: python backend/tests/evaluation/benchmark/run.py
+      - run: python backend/tests/evaluation/cross_domain/run.py
+      - run: python backend/tests/evaluation/held_out/run.py
       - run: pip-audit -r requirements.txt
 
 
   frontend:
     runs-on: ubuntu-latest
-    defaults: { run: { working-directory: apps/web } }
+    defaults: { run: { working-directory: frontend } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: npm ci
       - run: npm run lint
-      - run: npx tsc -b --pretty false
       - run: npm run test
       - run: npm run build
       - run: npm audit --audit-level=high
@@ -39,4 +38,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose config
-      - run: docker build -f infrastructure/docker/api.Dockerfile .
+      - run: docker build -f backend/infrastructure/docker/api.Dockerfile ./backend

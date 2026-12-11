@@ -6,6 +6,6 @@ import App from './App'
 import './styles.css'
 import '@xyflow/react/dist/style.css'
 
-createRoot(document.getElementById('root')!).render(
+createRoot(document.getElementById('root')).render(
   <StrictMode><QueryClientProvider client={new QueryClient()}><BrowserRouter><App /></BrowserRouter></QueryClientProvider></StrictMode>,
 )

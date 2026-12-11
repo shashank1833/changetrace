@@ -1,8 +1,9 @@
 from uuid import uuid4
-import pytest
+
 from fastapi.testclient import TestClient
-from apps.api.changetrace_api.main import app
+
 from apps.api.changetrace_api.config import get_settings
+from apps.api.changetrace_api.main import app
 
 
 def test_auth_mode_production_rejects_header_spoofing():

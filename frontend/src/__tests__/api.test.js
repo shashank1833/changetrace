@@ -64,9 +64,9 @@ describe('ChangeTrace API Client', () => {
   })
 
   it('submits finding feedback with correct payload', async () => {
-    let capturedBody: string | undefined
+    let capturedBody
     vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async (_url, init) => {
-      capturedBody = init?.body as string
+      capturedBody = init?.body
       return new Response(JSON.stringify({ status: 'recorded' }), {
         status: 201,
         headers: { 'Content-Type': 'application/json' },
@@ -75,7 +75,7 @@ describe('ChangeTrace API Client', () => {
 
     await api.feedback('analysis-123', 'finding-456', 'ACCEPTED')
     expect(capturedBody).toBeDefined()
-    const parsed = JSON.parse(capturedBody!)
+    const parsed = JSON.parse(capturedBody)
     expect(parsed.decision).toBe('ACCEPTED')
   })
 

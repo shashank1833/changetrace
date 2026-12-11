@@ -1,7 +1,6 @@
 import { X } from 'lucide-react'
-import type { Evidence } from '../types'
 
-export function EvidenceDrawer({ evidence, onClose }: { evidence?: Evidence; onClose: () => void }) {
+export function EvidenceDrawer({ evidence, onClose }) {
   if (!evidence) return null
   return <aside className="drawer" aria-label="Evidence viewer">
     <button className="icon-button" onClick={onClose} aria-label="Close evidence"><X size={18}/></button>

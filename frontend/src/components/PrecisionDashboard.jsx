@@ -2,26 +2,9 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, RefreshCw, ShieldAlert, Sliders, Target, XCircle } from 'lucide-react'
 import { api } from '../lib/api'
 
-interface FeedbackMetrics {
-  total_feedback_count: number
-  accepted_count: number
-  rejected_count: number
-  overall_precision: number
-  precision_by_kind: Record<string, { precision: number; total: number; accepted: number; multiplier: number; penalty: number }>
-  precision_by_version: Record<string, { precision: number; total: number; accepted: number }>
-  calibrations_active: number
-}
-
-interface FeedbackSummary {
-  rejection_reasons: Record<string, number>
-  calibrated_penalties: Record<string, number>
-  calibrated_multipliers: Record<string, number>
-  rules: Record<string, string>
-}
-
 export function PrecisionDashboard() {
-  const [metrics, setMetrics] = useState<FeedbackMetrics | null>(null)
-  const [summary, setSummary] = useState<FeedbackSummary | null>(null)
+  const [metrics, setMetrics] = useState(null)
+  const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -32,7 +15,7 @@ export function PrecisionDashboard() {
       const [m, s] = await Promise.all([api.feedbackMetrics(), api.feedbackSummary()])
       setMetrics(m)
       setSummary(s)
-    } catch (err: unknown) {
+    } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load precision metrics')
     } finally {
       setLoading(false)

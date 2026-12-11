@@ -1,7 +1,9 @@
 from unittest.mock import MagicMock
+
 import pytest
 from fastapi import HTTPException
-from apps.api.changetrace_api.security import current_principal, authenticate_websocket
+
+from apps.api.changetrace_api.security import authenticate_websocket, current_principal
 
 
 def test_remote_client_spoofing_forwarded_for_is_rejected():

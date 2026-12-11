@@ -1,10 +1,12 @@
 import uuid
+
 import pytest
 from fastapi.testclient import TestClient
-from apps.api.changetrace_api.main import app
+
 from apps.api.changetrace_api.config import Settings
 from apps.api.changetrace_api.database import SessionLocal
-from apps.api.changetrace_api.models import Organization, GitHubInstallation, User, Repository, FindingFeedback
+from apps.api.changetrace_api.main import app
+from apps.api.changetrace_api.models import FindingFeedback, GitHubInstallation, Organization, Repository, User
 from services.github.webhooks import GitHubWebhookHandler
 
 

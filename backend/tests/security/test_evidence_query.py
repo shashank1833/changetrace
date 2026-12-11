@@ -1,8 +1,10 @@
 import uuid
+
 from fastapi.testclient import TestClient
-from apps.api.changetrace_api.main import app
+
 from apps.api.changetrace_api.database import SessionLocal
-from apps.api.changetrace_api.models import Repository, RepositorySnapshot, EvidenceRecord
+from apps.api.changetrace_api.main import app
+from apps.api.changetrace_api.models import EvidenceRecord, Repository, RepositorySnapshot
 
 
 def test_evidence_indexed_lookup():
