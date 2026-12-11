@@ -104,7 +104,7 @@ class RiskEngine:
         confidence = min(0.98, 0.45 + min(len(evidence), 8) * 0.05 + min(len(rules), 3) * 0.05)
         central = sorted(components, key=lambda c: (distances.get(c.id, 9), -len(c.evidence_ids)))[:8]
         central_component = central[0]
-        intent_terms = set()
+        intent_terms: set[str] = set()
         if intent:
             intent_terms.update(getattr(intent, "entities", []))
             intent_terms.update(getattr(intent, "actions", []))

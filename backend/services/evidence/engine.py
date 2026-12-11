@@ -65,11 +65,11 @@ class EvidenceEngine:
 
     @staticmethod
     def _intent_tokens(intent: object) -> set[str]:
-        tokens = set()
-        search_terms = getattr(intent, "search_terms", set())
+        tokens: set[str] = set()
+        search_terms: set[str] = getattr(intent, "search_terms", set())
         if isinstance(search_terms, set):
             tokens.update(t.lower() for t in search_terms)
-        domain_terms = getattr(intent, "domain_terms", set())
+        domain_terms: set[str] = getattr(intent, "domain_terms", set())
         if isinstance(domain_terms, set):
             tokens.update(t.lower() for t in domain_terms)
         for e in getattr(intent, "entities", []):

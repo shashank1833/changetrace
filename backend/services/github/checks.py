@@ -131,7 +131,10 @@ class GitHubChecksService:
             "X-GitHub-Api-Version": "2022-11-28",
         }
         close_client = client is None
-        cli = httpx.Client(timeout=15.0) if close_client else client
+        if client is None:
+            cli = httpx.Client(timeout=15.0)
+        else:
+            cli = client
         try:
             response = cli.post(url, json=payload, headers=headers)
             response.raise_for_status()
