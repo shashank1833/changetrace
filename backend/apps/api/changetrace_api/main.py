@@ -1042,7 +1042,7 @@ def _safe_local_path(source_path: str) -> Path:
     path = Path(source_path).expanduser().resolve()
     allowed_roots = (
         workspace_root,
-        _snapshot_storage_root(),
+        Path(settings.snapshot_storage_root).expanduser().resolve(),
     )
     if any(path == root or root in path.parents for root in allowed_roots) and path.exists():
         return path
