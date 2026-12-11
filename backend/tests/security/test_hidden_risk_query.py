@@ -1,9 +1,11 @@
 import uuid
+
 import pytest
 from starlette.testclient import TestClient
-from apps.api.changetrace_api.main import app
+
 from apps.api.changetrace_api.database import SessionLocal, create_schema
-from apps.api.changetrace_api.models import Organization, ChangeRequest, Repository, AnalysisRun
+from apps.api.changetrace_api.main import app
+from apps.api.changetrace_api.models import AnalysisRun, ChangeRequest, Organization, Repository
 
 
 @pytest.fixture(autouse=True)

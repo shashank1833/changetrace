@@ -1,4 +1,5 @@
 import pytest
+
 from apps.api.changetrace_api.config import Settings
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from changetrace_schemas import (
     AnalysisResult,
+    Component,
     ComponentType,
     CoverageStatus,
     EvidenceStrength,
@@ -104,7 +105,12 @@ class AnalysisPipeline:
                     *(r.evidence for r in risks),
                     *(c.evidence_ids for c in contradictions),
                     *(gap.evidence for gap in test_gaps),
-                    *(c.evidence_ids for c in components if distances.get(c.id, 9) <= 1 and c.impact_status in {ImpactStatus.CONFIRMED, ImpactStatus.LIKELY}),
+                    *(
+                        c.evidence_ids
+                        for c in components
+                        if distances.get(c.id, 9) <= 1
+                        and c.impact_status in {ImpactStatus.CONFIRMED, ImpactStatus.LIKELY}
+                    ),
                 )
                 for ev_id in ids
             }
@@ -208,7 +214,12 @@ class AnalysisPipeline:
 
         intent_terms: set[str] = set()
         if intent:
-            raw_terms = (*getattr(intent, "search_terms", ()), *getattr(intent, "domain_terms", ()), *getattr(intent, "entities", ()), *getattr(intent, "actions", ()))
+            raw_terms = (
+                *getattr(intent, "search_terms", ()),
+                *getattr(intent, "domain_terms", ()),
+                *getattr(intent, "entities", ()),
+                *getattr(intent, "actions", ()),
+            )
             intent_terms.update(str(t).lower() for t in raw_terms)
             stop = {"the", "this", "that", "with", "from", "into", "change", "should"}
             for phrase in (*getattr(intent, "constraints", ()), *getattr(intent, "expected_behaviors", ())):
@@ -243,7 +254,10 @@ class AnalysisPipeline:
             c
             for c in components
             if c.type in {ComponentType.FUNCTION, ComponentType.CLASS}
-            and any(kw in f"{c.name} {c.location.file}".lower() for kw in {"engine", "service", "calc", "process", "matcher", "analyzer", "align"})
+            and any(
+                kw in f"{c.name} {c.location.file}".lower()
+                for kw in {"engine", "service", "calc", "process", "matcher", "analyzer", "align"}
+            )
             and c not in relevant_ui
         ]
         relevant_engines = sorted(engine_comps, key=relevance, reverse=True)
@@ -255,10 +269,19 @@ class AnalysisPipeline:
         db_comps = [c for c in components if c.type == ComponentType.DATABASE]
         if db_comps:
             relevant_db = sorted(db_comps, key=relevance, reverse=True)
-            targeted_db = [c for c in relevant_db if relevance(c) > 0] or (db_comps[:1] if any(term in intent_terms for term in {"db", "database", "table", "schema", "column", "entity", "model"}) else [])
+            targeted_db = [c for c in relevant_db if relevance(c) > 0] or (
+                db_comps[:1]
+                if any(
+                    term in intent_terms
+                    for term in {"db", "database", "table", "schema", "column", "entity", "model"}
+                )
+                else []
+            )
             for db in targeted_db[:1]:
                 plan.append(f"Verify database constraints and migration safety for {db.name} in {db.location.file}")
-        elif any(c.type == ComponentType.DATABASE for c in components) and any(term in intent_terms for term in {"db", "database", "table", "schema", "column", "entity", "model"}):
+        elif any(c.type == ComponentType.DATABASE for c in components) and any(
+            term in intent_terms for term in {"db", "database", "table", "schema", "column", "entity", "model"}
+        ):
             plan.append("Validate database constraints, queries, and migration requirements")
 
         # 5. Async / Job handling (only when relevant to intent or if async keywords match)

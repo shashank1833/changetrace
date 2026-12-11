@@ -1,6 +1,7 @@
 import uuid
+
 from apps.api.changetrace_api.database import SessionLocal
-from apps.api.changetrace_api.models import Organization, GitHubInstallation
+from apps.api.changetrace_api.models import GitHubInstallation, Organization
 from services.github.webhooks import GitHubWebhookHandler
 
 

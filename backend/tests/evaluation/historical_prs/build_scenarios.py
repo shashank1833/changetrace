@@ -77,7 +77,10 @@ def build():
         "demo_repository",
         "backend/models/order.py",
         "    inspection_passed: bool",
-        '    inspection_passed: bool\n\n    def format_tracking_code(self) -> str:\n        return f"ORD-{self.id:06d}"',
+        (
+            '    inspection_passed: bool\n\n    def format_tracking_code(self) -> str:\n'
+            '        return f"ORD-{self.id:06d}"'
+        ),
     )
 
     d5 = make_diff(
@@ -104,7 +107,10 @@ def build():
             ],
             "expected_decision": "REVIEW",
             "category": "state_machine_transition",
-            "rationale": "Adding RETURNED introduces downstream state machine branching without verified transition safeguards.",
+            "rationale": (
+                "Adding RETURNED introduces downstream state machine branching without verified transition "
+                "safeguards."
+            ),
         },
         {
             "id": "pr-02-fintech-fee-surcharge-break",
@@ -152,7 +158,9 @@ def build():
             "expected_risks": [],
             "expected_decision": "GO",
             "category": "safe_additive_refactor",
-            "rationale": "Pure additive method without state mutations, database schema alterations, or breaking caller changes.",
+            "rationale": (
+                "Pure additive method without state mutations, database schema alterations, or breaking caller changes."
+            ),
         },
         {
             "id": "pr-05-subscription-pause-state",
@@ -170,7 +178,10 @@ def build():
             ],
             "expected_decision": "REVIEW",
             "category": "subscription_lifecycle",
-            "rationale": "Adding PAUSED state requires validating billing cycle invariants and subscription pause/resume transitions.",
+            "rationale": (
+                "Adding PAUSED state requires validating billing cycle invariants and subscription pause/resume "
+                "transitions."
+            ),
         },
     ]
 

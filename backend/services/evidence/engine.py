@@ -25,7 +25,9 @@ class EvidenceEngine:
                 evidence.model_copy(
                     update={
                         "strength": strengths[evidence.id],
-                        "quality_score": self.quality_score(evidence, strengths[evidence.id], intent=intent) if valid else 0.0,
+                        "quality_score": (
+                            self.quality_score(evidence, strengths[evidence.id], intent=intent) if valid else 0.0
+                        ),
                         "status": "VALID" if valid else "INVALID",
                     }
                 )
@@ -63,11 +65,11 @@ class EvidenceEngine:
 
     @staticmethod
     def _intent_tokens(intent: object) -> set[str]:
-        tokens = set()
-        search_terms = getattr(intent, "search_terms", set())
+        tokens: set[str] = set()
+        search_terms: set[str] = getattr(intent, "search_terms", set())
         if isinstance(search_terms, set):
             tokens.update(t.lower() for t in search_terms)
-        domain_terms = getattr(intent, "domain_terms", set())
+        domain_terms: set[str] = getattr(intent, "domain_terms", set())
         if isinstance(domain_terms, set):
             tokens.update(t.lower() for t in domain_terms)
         for e in getattr(intent, "entities", []):
@@ -141,7 +143,11 @@ class EvidenceEngine:
     @staticmethod
     def supports_claim(evidence: Evidence, claim: str) -> bool:
         """Require claim/evidence concept overlap; provenance alone is not support."""
-        if evidence.location.symbol and len(evidence.location.symbol) >= 3 and evidence.location.symbol.lower() in claim.lower():
+        if (
+            evidence.location.symbol
+            and len(evidence.location.symbol) >= 3
+            and evidence.location.symbol.lower() in claim.lower()
+        ):
             return True
         ignored = {
             "the", "this", "that", "with", "from", "into", "existing", "proposed",

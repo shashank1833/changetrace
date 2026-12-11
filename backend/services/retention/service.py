@@ -4,6 +4,7 @@ import logging
 import re
 import shutil
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -121,19 +122,19 @@ class RetentionService:
         }
 
         # Find all snapshots
-        snapshot_records = session.scalars(
+        snapshot_records: Sequence[RepositorySnapshot] = session.scalars(
             select(RepositorySnapshot).where(RepositorySnapshot.repository_id == repository_id)
         ).all()
         snapshot_ids = [s.id for s in snapshot_records]
 
         # Find all change requests
-        cr_records = session.scalars(
+        cr_records: Sequence[ChangeRequest] = session.scalars(
             select(ChangeRequest).where(ChangeRequest.repository_id == repository_id)
         ).all()
         cr_ids = [c.id for c in cr_records]
 
         # Find analysis runs for these change requests
-        run_records = session.scalars(
+        run_records: Sequence[AnalysisRun] = session.scalars(
             select(AnalysisRun).where(AnalysisRun.change_request_id.in_(cr_ids))
         ).all() if cr_ids else []
         run_ids = [r.id for r in run_records]
@@ -192,13 +193,15 @@ class RetentionService:
         }
 
         # Purge all repositories for the organization
-        repos = session.scalars(select(Repository).where(Repository.organization_id == organization_id)).all()
+        repos: Sequence[Repository] = session.scalars(
+            select(Repository).where(Repository.organization_id == organization_id)
+        ).all()
         for repo in repos:
             for k, v in self.purge_repository(session, repo.id).items():
                 aggregate_counts[k] = aggregate_counts.get(k, 0) + v
 
         # Find and purge users, sessions, and audit logs
-        users = session.scalars(select(User).where(User.organization_id == organization_id)).all()
+        users: Sequence[User] = session.scalars(select(User).where(User.organization_id == organization_id)).all()
         user_ids = [u.id for u in users]
         for model, col, count_key in (
             (WebSession, WebSession.user_id, "web_sessions"),
@@ -223,7 +226,7 @@ class RetentionService:
         from apps.api.changetrace_api.models import EvidenceRecord, RepositorySnapshot
 
         cutoff = datetime.now(UTC) - timedelta(days=retention_days)
-        old_snapshots = session.scalars(
+        old_snapshots: Sequence[RepositorySnapshot] = session.scalars(
             select(RepositorySnapshot).where(RepositorySnapshot.created_at < cutoff)
         ).all()
         if not old_snapshots:

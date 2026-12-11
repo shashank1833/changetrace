@@ -1,7 +1,9 @@
 from pathlib import Path
+
 import pytest
-from workers.analysis.pipeline import AnalysisPipeline
+
 from services.repository_analysis import DiffAnalyzer
+from workers.analysis.pipeline import AnalysisPipeline
 
 
 def test_pipeline_cleans_up_temporary_directories_on_failure(tmp_path: Path, monkeypatch):
@@ -24,7 +26,10 @@ def test_pipeline_cleans_up_temporary_directories_on_failure(tmp_path: Path, mon
     monkeypatch.setattr(ResultVerifier, "verify", mock_verify)
 
     pipeline = AnalysisPipeline()
-    diff = "diff --git a/main.py b/main.py\n--- a/main.py\n+++ b/main.py\n@@ -1,1 +1,2 @@\n def hello(): pass\n+# new line\n"
+    diff = (
+        "diff --git a/main.py b/main.py\n--- a/main.py\n+++ b/main.py\n"
+        "@@ -1,1 +1,2 @@\n def hello(): pass\n+# new line\n"
+    )
 
     with pytest.raises(RuntimeError, match="Simulated pipeline failure"):
         pipeline.run(tmp_path, "Add a new feature to main", proposed_diff=diff)

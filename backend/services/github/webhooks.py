@@ -245,7 +245,8 @@ class GitHubWebhookHandler:
                         "status": "rejected",
                         "error": f"Unauthorized: No organization mapped for GitHub installation {inst_id}",
                     }
-                # In development/testing, create a dedicated organization for this repo owner instead of hijacking existing tenant
+                # In development/testing, create a dedicated organization for this repo owner instead of hijacking
+                # an existing tenant.
                 owner_login = repo_data.get("owner", {}).get("login") or f"gh-owner-{inst_id or 'anon'}"
                 org = session.scalar(select(Organization).where(Organization.name == owner_login))
                 if not org:

@@ -1,7 +1,9 @@
 import uuid
+
 from fastapi.testclient import TestClient
-from apps.api.changetrace_api.main import app
+
 from apps.api.changetrace_api.database import SessionLocal
+from apps.api.changetrace_api.main import app
 from apps.api.changetrace_api.models import AnalysisRun, Organization, User
 
 

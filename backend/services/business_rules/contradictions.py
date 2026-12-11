@@ -11,7 +11,9 @@ _TERMS = re.compile(r"[a-z][a-z0-9_]{3,}", re.I)
 _STOP = {"after", "before", "from", "into", "that", "this", "with", "order", "orders"}
 
 
-_DOMAIN_TERMS = set("cancel cancelled refund refunded ship shipp shipped return returned status inspection modify delete access".split())
+_DOMAIN_TERMS = set(
+    "cancel cancelled refund refunded ship shipp shipped return returned status inspection modify delete access".split()
+)
 
 
 class ContradictionDetector:

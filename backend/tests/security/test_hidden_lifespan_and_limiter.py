@@ -1,8 +1,8 @@
-from unittest.mock import MagicMock
 import pytest
+
 from apps.api.changetrace_api.config import get_settings
-from apps.api.changetrace_api.main import lifespan, app
 from apps.api.changetrace_api.database import SessionLocal, create_schema
+from apps.api.changetrace_api.main import app, lifespan
 from apps.api.changetrace_api.models import Organization, User
 
 

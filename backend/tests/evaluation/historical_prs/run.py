@@ -75,7 +75,11 @@ def evaluate() -> dict:
 
         found_risk_text = " ".join(f"{r.title} {r.claim}" for r in result.risks).lower()
         expected_risks = set(scenario.get("expected_risks", []))
-        risk_tp = sum(term.lower() in found_risk_text for term in expected_risks) if expected_risks else len(result.risks) == 0
+        risk_tp = (
+            sum(term.lower() in found_risk_text for term in expected_risks)
+            if expected_risks
+            else len(result.risks) == 0
+        )
 
         decision_matched = result.decision.status.value == scenario["expected_decision"]
         diff_parsed = result.change_set is not None and len(result.change_set.files) > 0
@@ -111,7 +115,12 @@ def evaluate() -> dict:
 
         scenario_impact_prec = ratio(impact_tp, len(found_files))
         scenario_impact_rec = ratio(impact_tp, len(expected_files))
-        scenario_risk_prec = 1.0 if (expected_risks and risk_tp > 0 and len(result.risks) > 0) or (not expected_risks and len(result.risks) == 0) else 0.0
+        scenario_risk_prec = (
+            1.0
+            if (expected_risks and risk_tp > 0 and len(result.risks) > 0)
+            or (not expected_risks and len(result.risks) == 0)
+            else 0.0
+        )
 
         rows.append({
             "id": scenario["id"],
@@ -160,7 +169,10 @@ if __name__ == "__main__":
     print(f"Scenarios Evaluated:         {results['scenarios']}")
     print(f"Diff Patch Validity Rate:    {results['diff_patch_validity_rate']:.4f}")
     print(f"Graph Delta Success Rate:    {results['graph_delta_success_rate']:.4f}")
-    print(f"Decision Accuracy:           {results['decision_accuracy']:.4f} ({int(results['decision_accuracy'] * results['scenarios'])}/{results['scenarios']} matched)")
+    print(
+        f"Decision Accuracy:           {results['decision_accuracy']:.4f} "
+        f"({int(results['decision_accuracy'] * results['scenarios'])}/{results['scenarios']} matched)"
+    )
     print(f"Impact Precision:            {results['impact_precision']:.4f}")
     print(f"Impact Recall:               {results['impact_recall']:.4f}")
     print(f"Impact F1:                   {results['impact_f1']:.4f}")
@@ -174,7 +186,10 @@ if __name__ == "__main__":
 
     for r in results["rows"]:
         status_flag = "PASS" if r["decision_matched"] else "FAIL"
-        print(f"[{status_flag}] {r['id']} ({r['category']}) -> Decision: {r['decision']} (Expected: {r['expected_decision']})")
+        print(
+            f"[{status_flag}] {r['id']} ({r['category']}) -> Decision: {r['decision']} "
+            f"(Expected: {r['expected_decision']})"
+        )
 
     out_file = HERE / "results.json"
     out_file.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
