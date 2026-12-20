@@ -98,3 +98,74 @@ def test_authenticate_websocket(setup_db):
         assert exc_info.value.status_code == 401
     finally:
         settings.auth_mode = orig_mode
+
+
+def test_request_body_size_limit_returns_413():
+    from fastapi.testclient import TestClient
+
+    from apps.api.changetrace_api.main import _rate_limiter, app
+
+    _rate_limiter.reset()
+    client = TestClient(app)
+    settings = get_settings()
+    orig_max = settings.max_request_body_bytes
+    try:
+        settings.max_request_body_bytes = 32
+        resp = client.post(
+            "/api/v1/repositories",
+            content=b'{"name": "too-large-payload-for-limit", "source_path": "."}',
+            headers={"content-type": "application/json"},
+        )
+        assert resp.status_code == 413
+        assert resp.json()["detail"] == "Request body too large"
+        assert resp.headers.get("x-content-type-options") == "nosniff"
+    finally:
+        settings.max_request_body_bytes = orig_max
+        _rate_limiter.reset()
+
+
+def test_auth_login_rate_limit_returns_429():
+    from fastapi.testclient import TestClient
+
+    from apps.api.changetrace_api.main import _rate_limiter, app
+
+    _rate_limiter.reset()
+    client = TestClient(app)
+    settings = get_settings()
+    orig_limit = settings.auth_rate_limit_per_minute
+    try:
+        settings.auth_rate_limit_per_minute = 2
+        for _ in range(2):
+            r = client.get("/api/v1/auth/dev/login", follow_redirects=False)
+            assert r.status_code == 302
+        blocked = client.get("/api/v1/auth/dev/login", follow_redirects=False)
+        assert blocked.status_code == 429
+        assert blocked.json()["detail"] == "Authentication rate limit exceeded"
+    finally:
+        settings.auth_rate_limit_per_minute = orig_limit
+        _rate_limiter.reset()
+
+
+def test_unhandled_exception_returns_clean_500_without_stack_trace():
+    from fastapi.testclient import TestClient
+
+    from apps.api.changetrace_api.main import _rate_limiter, app
+
+    _rate_limiter.reset()
+
+    @app.get("/api/v1/_test_boom")
+    def _boom():
+        raise RuntimeError("sensitive internal trace details")
+
+    client = TestClient(app, raise_server_exceptions=False)
+    try:
+        resp = client.get("/api/v1/_test_boom", headers={"x-request-id": "req-500-test"})
+        assert resp.status_code == 500
+        body = resp.json()
+        assert body == {"detail": "Internal server error", "request_id": "req-500-test"}
+        assert "RuntimeError" not in resp.text
+        assert "sensitive internal trace" not in resp.text
+        assert resp.headers.get("x-frame-options") == "DENY"
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", None) != "/api/v1/_test_boom"]
+        _rate_limiter.reset()

@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     local_repository_root: str = "."
     snapshot_storage_root: str = ".changetrace/snapshots"
     rate_limit_per_minute: int = 60
+    auth_rate_limit_per_minute: int = 15
+    max_request_body_bytes: int = 10_485_760
     auth_mode: str = "development"
     github_client_id: str = ""
     github_client_secret: str = ""

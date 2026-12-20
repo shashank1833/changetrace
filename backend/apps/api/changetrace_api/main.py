@@ -104,11 +104,41 @@ async def secure_and_trace(request: Request, call_next):
         response = JSONResponse(status_code=429, content={"detail": "Rate limit exceeded"})
         _set_security_headers(response, request_id)
         return response
+
+    if request.url.path in {"/api/v1/auth/dev/login", "/api/v1/auth/github/login", "/api/v1/auth/github/callback"}:
+        if not _rate_limiter.is_allowed(f"auth:{client_key}", limit=settings.auth_rate_limit_per_minute):
+            response = JSONResponse(status_code=429, content={"detail": "Authentication rate limit exceeded"})
+            _set_security_headers(response, request_id)
+            return response
+
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > settings.max_request_body_bytes:
+                response = JSONResponse(status_code=413, content={"detail": "Request body too large"})
+                _set_security_headers(response, request_id)
+                return response
+        except ValueError:
+            response = JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
+            _set_security_headers(response, request_id)
+            return response
+    elif request.method in {"POST", "PUT", "PATCH"}:
+        body_bytes = await request.body()
+        if len(body_bytes) > settings.max_request_body_bytes:
+            response = JSONResponse(status_code=413, content={"detail": "Request body too large"})
+            _set_security_headers(response, request_id)
+            return response
+
     try:
         response = await call_next(request)
     except Exception:
         logger.exception("request_failed", extra={"request_id": request_id, "path": request.url.path})
-        raise
+        response = JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error", "request_id": request_id},
+        )
+        _set_security_headers(response, request_id)
+        return response
     _set_security_headers(response, request_id)
     logger.info(
         "request_complete",
