@@ -136,6 +136,7 @@ class IncrementalIndexer:
             calls_by_file[call[2]].append(call)
 
         import time as _time
+
         from services.repository_analysis.sandbox import SandboxViolationError
         scan_started_at = _time.monotonic()
         total_bytes = 0
@@ -158,7 +159,9 @@ class IncrementalIndexer:
                 new_index.parse_warnings.append(f"Reached max file scan count limit ({sandbox.limits.max_files_count})")
                 break
             if total_bytes + file_size > sandbox.limits.max_total_bytes:
-                new_index.parse_warnings.append(f"Reached max repository size limit ({sandbox.limits.max_total_bytes} bytes)")
+                new_index.parse_warnings.append(
+                    f"Reached max repository size limit ({sandbox.limits.max_total_bytes} bytes)"
+                )
                 break
             try:
                 text = path.read_text(encoding="utf-8")
