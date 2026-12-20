@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -91,7 +92,7 @@ def test_prune_expired_sessions(db_session: Session):
     pruned = service.prune_expired_sessions(db_session, current_timestamp=now_ts)
     assert pruned == 1
 
-    remaining = db_session.scalars(select(WebSession)).all()
+    remaining: Sequence[WebSession] = db_session.scalars(select(WebSession)).all()
     assert len(remaining) == 1
     assert remaining[0].id == "sess-1"
 
