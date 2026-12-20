@@ -2,11 +2,17 @@ from __future__ import annotations
 
 import json
 import statistics
+import sys
 from pathlib import Path
 
-from services.evidence import EvidenceEngine
-from tests.evaluation.benchmark.run import f1, matches_expected_finding, ratio
-from workers.analysis import AnalysisPipeline
+BACKEND_DIR = Path(__file__).resolve().parents[3]
+for p in (BACKEND_DIR, BACKEND_DIR / "apps" / "api", BACKEND_DIR / "packages" / "schemas"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from services.evidence import EvidenceEngine  # noqa: E402
+from tests.evaluation.benchmark.run import f1, matches_expected_finding, ratio  # noqa: E402
+from workers.analysis import AnalysisPipeline  # noqa: E402
 
 HERE = Path(__file__).parent
 REPOSITORY = HERE / "subscription_repository"

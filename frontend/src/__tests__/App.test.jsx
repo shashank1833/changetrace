@@ -84,13 +84,14 @@ describe('App Component', () => {
     })
   })
 
-  it('toggles between light and dark color schemes', () => {
+  it('toggles between light and dark color schemes', async () => {
     const meta = document.createElement('meta')
     meta.name = 'color-scheme'
     meta.content = 'light dark'
     document.head.appendChild(meta)
 
     render(<App />)
+    await screen.findByText('alex@company.com')
     const toggle = screen.getByRole('button', { name: /switch to (dark|light) mode/i })
     fireEvent.click(toggle)
     expect(['light', 'dark']).toContain(meta.content)
@@ -99,8 +100,9 @@ describe('App Component', () => {
     localStorage.removeItem('color-scheme')
   })
 
-  it('renders intro workflow steps and applies preset change request', () => {
+  it('renders intro workflow steps and applies preset change request', async () => {
     render(<App />)
+    await screen.findByText('alex@company.com')
     expect(screen.getByText(/Index & Parse Diff/i)).toBeInTheDocument()
     const preset = screen.getByRole('button', { name: /SQL column drop/i })
     fireEvent.click(preset)

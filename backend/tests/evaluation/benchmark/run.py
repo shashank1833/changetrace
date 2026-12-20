@@ -6,7 +6,12 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from workers.analysis import AnalysisPipeline
+BACKEND_DIR = Path(__file__).resolve().parents[3]
+for p in (BACKEND_DIR, BACKEND_DIR / "apps" / "api", BACKEND_DIR / "packages" / "schemas"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from workers.analysis import AnalysisPipeline  # noqa: E402
 
 HERE = Path(__file__).parent
 FIXTURE = HERE.parent / "demo_repository"

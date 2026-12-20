@@ -9,6 +9,7 @@ from pathlib import Path
 from changetrace_schemas import ChangeSet
 
 from .analyzer import IGNORED_PARTS, SUPPORTED_SUFFIXES, IndexedRepository, RepositoryAnalyzer
+from .sandbox import SandboxViolationError
 
 logger = logging.getLogger("changetrace.incremental")
 
@@ -135,9 +136,7 @@ class IncrementalIndexer:
         for call in base_index.calls:
             calls_by_file[call[2]].append(call)
 
-        import time as _time
-        from services.repository_analysis.sandbox import SandboxViolationError
-        scan_started_at = _time.monotonic()
+        scan_started_at = time.monotonic()
         total_bytes = 0
         file_count = 0
         sandbox = self.analyzer.sandbox
@@ -158,7 +157,9 @@ class IncrementalIndexer:
                 new_index.parse_warnings.append(f"Reached max file scan count limit ({sandbox.limits.max_files_count})")
                 break
             if total_bytes + file_size > sandbox.limits.max_total_bytes:
-                new_index.parse_warnings.append(f"Reached max repository size limit ({sandbox.limits.max_total_bytes} bytes)")
+                new_index.parse_warnings.append(
+                    f"Reached max repository size limit ({sandbox.limits.max_total_bytes} bytes)"
+                )
                 break
             try:
                 text = path.read_text(encoding="utf-8")

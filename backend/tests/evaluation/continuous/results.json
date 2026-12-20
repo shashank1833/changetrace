@@ -5,7 +5,7 @@
     "impact_precision": 0.4782608695652174,
     "impact_recall": 0.7857142857142857,
     "unsupported_claim_rate": 0.0,
-    "median_analysis_seconds": 0.224
+    "median_analysis_seconds": 0.164
   },
   "held_out": {
     "scenarios": 3,
@@ -19,7 +19,7 @@
     "false_positive_rate": 0.0,
     "unsupported_claim_rate": 0.0,
     "evidence_validity_rate": 1.0,
-    "median_analysis_seconds": 0.313,
+    "median_analysis_seconds": 0.121,
     "rows": [
       {
         "id": "heldout-01",
@@ -57,7 +57,7 @@
     "risk_f1": 0.631578947368421,
     "unsupported_claim_rate": 0.0,
     "evidence_validity_rate": 1.0,
-    "median_analysis_seconds": 0.773,
+    "median_analysis_seconds": 0.273,
     "rows": [
       {
         "id": "pr-01-order-state-invalidation",
@@ -70,7 +70,7 @@
         "impact_precision": 0.2222222222222222,
         "impact_recall": 1.0,
         "risk_precision": 0.0,
-        "duration_seconds": 0.889
+        "duration_seconds": 0.578
       },
       {
         "id": "pr-02-fintech-fee-surcharge-break",
@@ -83,7 +83,7 @@
         "impact_precision": 0.25,
         "impact_recall": 1.0,
         "risk_precision": 1.0,
-        "duration_seconds": 0.59
+        "duration_seconds": 0.292
       },
       {
         "id": "pr-03-fintech-missing-settlement-guard",
@@ -96,7 +96,7 @@
         "impact_precision": 0.3333333333333333,
         "impact_recall": 1.0,
         "risk_precision": 1.0,
-        "duration_seconds": 0.54
+        "duration_seconds": 0.273
       },
       {
         "id": "pr-04-safe-additive-order-utility",
@@ -109,7 +109,7 @@
         "impact_precision": 1.0,
         "impact_recall": 1.0,
         "risk_precision": 0.0,
-        "duration_seconds": 0.9
+        "duration_seconds": 0.254
       },
       {
         "id": "pr-05-subscription-pause-state",
@@ -122,12 +122,12 @@
         "impact_precision": 0.5,
         "impact_recall": 1.0,
         "risk_precision": 1.0,
-        "duration_seconds": 0.773
+        "duration_seconds": 0.232
       }
     ]
   },
   "unsupported_claim_rate": 0.0,
   "evidence_validity_rate": 1.0,
   "decision_accuracy": 0.8,
-  "median_analysis_seconds": 0.773
+  "median_analysis_seconds": 0.273
 }
