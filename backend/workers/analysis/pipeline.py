@@ -10,9 +10,14 @@ from changetrace_schemas import (
     Component,
     ComponentType,
     CoverageStatus,
+    Evidence,
     EvidenceStrength,
+    EvidenceType,
     ImpactStatus,
     ImpactSummary,
+    Risk,
+    RiskFactors,
+    SourceLocation,
 )
 
 from services.business_rules import ContradictionDetector
@@ -21,8 +26,15 @@ from services.decisions import DecisionEngine
 from services.evidence import EvidenceEngine
 from services.graph import RepositoryGraph
 from services.impact import ImpactEngine
-from services.repository_analysis import DiffAnalyzer, RepositoryAnalyzer, SnapshotService
+from services.repository_analysis import (
+    DiffAnalyzer,
+    RepositoryAnalyzer,
+    SnapshotService,
+    SqlMigrationAnalyzer,
+)
+from services.repository_analysis.analyzer import content_hash
 from services.risks import AdversarialVerifier, RiskEngine
+from services.risks.engine import normalized_score, severity_for
 from services.state_machines import StateMachineAnalyzer
 from services.test_gaps import TestGapEngine
 from services.verification import ResultVerifier
@@ -42,8 +54,6 @@ class AnalysisPipeline:
     ) -> AnalysisResult:
         started = time.perf_counter()
         snapshot = SnapshotService().from_local(repository_path)
-        before_index = RepositoryAnalyzer().scan(snapshot.path, snapshot.id, snapshot.commit_sha, repository_id)
-        index = before_index
         change_set = graph_delta = None
         temporary = None
         ref_temporary = None
@@ -51,9 +61,10 @@ class AnalysisPipeline:
             if base_ref and target_ref:
                 proposed_diff, base_sha, target_sha = DiffAnalyzer().compare_refs(snapshot.path, base_ref, target_ref)
                 snapshot, ref_temporary = SnapshotService().materialize_git_ref(snapshot.path, base_sha)
-                before_index = RepositoryAnalyzer().scan(snapshot.path, snapshot.id, snapshot.commit_sha, repository_id)
             else:
                 base_sha, target_sha = snapshot.commit_sha, None
+            before_index = RepositoryAnalyzer().scan(snapshot.path, snapshot.id, snapshot.commit_sha, repository_id)
+            index = before_index
             if proposed_diff:
                 diff_analyzer = DiffAnalyzer()
                 change_set = diff_analyzer.parse(proposed_diff, snapshot)
@@ -78,7 +89,7 @@ class AnalysisPipeline:
                 graph_delta = diff_analyzer.graph_delta(before_index, index)
             intent = ChangeInterpreter().interpret(change_request)
             graph = RepositoryGraph(index)
-            discovered, rules, distances = ImpactEngine().discover(index, graph, intent)
+            discovered, _, distances = ImpactEngine().discover(index, graph, intent)
             discovered, distances = self._include_changed_components(discovered, distances, index, change_set)
             components = [
                 component
@@ -96,7 +107,19 @@ class AnalysisPipeline:
             missing_count = sum(gap.coverage == CoverageStatus.MISSING for gap in preliminary_test_gaps)
             risks = RiskEngine().calculate(components, rules, distances, missing_count, state_machines, intent=intent)
             risks = AdversarialVerifier().review(risks, components)
-            test_gaps = TestGapEngine().generate(intent, components, risks[0].risk_id if risks else None, index)
+            sql_risks, sql_evidence = self._sql_breaking_risks(index, before_index, components)
+            if sql_risks:
+                existing_ev_ids = {item.id for item in evidence}
+                for ev_item in sql_evidence:
+                    if ev_item.id not in existing_ev_ids:
+                        evidence.append(ev_item)
+                        existing_ev_ids.add(ev_item.id)
+                risks.extend(sql_risks)
+            primary_risk_id = risks[0].risk_id if risks else None
+            test_gaps = [
+                gap.model_copy(update={"related_risk": primary_risk_id}) if primary_risk_id else gap
+                for gap in preliminary_test_gaps
+            ]
             plan = self._plan(intent, components, test_gaps)
             # Retain evidence required by verified findings and direct seed impacts
             finding_evidence_ids: set[str] = {
@@ -290,3 +313,109 @@ class AnalysisPipeline:
         # 7. Regression check
         plan.append("Run affected regression tests and re-analyze the resulting commit")
         return list(dict.fromkeys(plan))
+
+    @staticmethod
+    def _sql_breaking_risks(
+        index,
+        before_index,
+        components: list[Component],
+    ) -> tuple[list[Risk], list[Evidence]]:
+        breaking = SqlMigrationAnalyzer().detect_breaking_changes(index, before_index=before_index)
+        if not breaking:
+            return [], []
+
+        comp_ids = [c.id for c in components if c.type == ComponentType.DATABASE][:4] or [
+            c.id for c in components[:2]
+        ]
+        if not comp_ids:
+            return [], []
+        ev_items: list[Evidence] = []
+        risk_items: list[Risk] = []
+
+        for idx, item in enumerate(breaking[:5], 1):
+            chg, ref = item.change, item.reference
+            mig_text = index.file_text.get(chg.file, "")
+            mig_lines = mig_text.splitlines()
+            mig_snippet = (
+                "\n".join(mig_lines[chg.line - 1 : chg.line])[:4000]
+                if 0 < chg.line <= len(mig_lines)
+                else ""
+            )
+            ref_text = index.file_text.get(ref.file, "")
+            ref_lines = ref_text.splitlines()
+            ref_snippet = (
+                "\n".join(ref_lines[ref.line - 1 : ref.line])[:4000]
+                if 0 < ref.line <= len(ref_lines)
+                else ""
+            )
+            if not mig_snippet or not ref_snippet:
+                continue
+            ev_mig_id = f"ev-sql-ddl-{idx}"
+            ev_ref_id = f"ev-sql-ref-{idx}"
+            ev_items.append(
+                Evidence(
+                    id=ev_mig_id,
+                    repository_id=index.repository_id,
+                    repository_snapshot_id=index.snapshot_id,
+                    commit_sha=index.commit_sha,
+                    type=EvidenceType.DB_REFERENCE,
+                    location=SourceLocation(file=chg.file, line_start=chg.line, line_end=chg.line, symbol=None),
+                    reason=chg.detail,
+                    snippet=mig_snippet,
+                    strength=EvidenceStrength.STRONG,
+                    quality_score=0.95,
+                    content_hash=content_hash(mig_snippet),
+                    status="VALID",
+                )
+            )
+            ev_items.append(
+                Evidence(
+                    id=ev_ref_id,
+                    repository_id=index.repository_id,
+                    repository_snapshot_id=index.snapshot_id,
+                    commit_sha=index.commit_sha,
+                    type=EvidenceType.DB_REFERENCE,
+                    location=SourceLocation(file=ref.file, line_start=ref.line, line_end=ref.line, symbol=None),
+                    reason=f"Query references {chg.table}.{chg.column} affected by {chg.change_kind}",
+                    snippet=ref_snippet,
+                    strength=EvidenceStrength.STRONG,
+                    quality_score=0.95,
+                    content_hash=content_hash(ref_snippet),
+                    status="VALID",
+                )
+            )
+            factors = RiskFactors(
+                dependency_impact=25.0,
+                business_criticality=25.0,
+                test_gap=15.0,
+                integration_exposure=10.0,
+                ambiguity=0.0,
+                change_distance=5.0,
+                boundary_count=5.0,
+            )
+            score = normalized_score(factors)
+            risk_items.append(
+                Risk(
+                    risk_id=f"risk-sql-ddl-{idx}",
+                    title=f"Breaking SQL DDL {chg.change_kind} on {chg.table}.{chg.column}",
+                    claim=(
+                        f"{chg.detail} breaks existing query reference to {chg.table} "
+                        f"in {ref.file}:{ref.line}."
+                    ),
+                    reasoning=(
+                        f"SQL DDL migration in {chg.file}:{chg.line} modifies {chg.table}.{chg.column}, "
+                        f"which is still referenced by {ref.file}:{ref.line}."
+                    ),
+                    severity=severity_for(score),
+                    risk_score=score,
+                    confidence=0.95,
+                    evidence=[ev_mig_id, ev_ref_id],
+                    affected_components=comp_ids,
+                    recommended_action=(
+                        f"Update query references in {ref.file} or preserve {chg.table}.{chg.column} "
+                        "compatibility before applying migration."
+                    ),
+                    factors=factors,
+                )
+            )
+        return risk_items, ev_items

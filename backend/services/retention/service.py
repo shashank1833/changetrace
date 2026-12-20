@@ -218,9 +218,15 @@ class RetentionService:
         logger.info("Purged organization %s: %s", organization_id, aggregate_counts)
         return aggregate_counts
 
-    def prune_old_snapshots(self, session: Session, retention_days: int = 30) -> dict[str, int]:
+    def prune_old_snapshots(
+        self, session: Session, retention_days: int = 30, organization_id: str | None = None
+    ) -> dict[str, int]:
         """Prune snapshots older than retention_days along with their evidence and on-disk files."""
+        from apps.api.changetrace_api.database import set_tenant_context
         from apps.api.changetrace_api.models import EvidenceRecord, RepositorySnapshot
+
+        if organization_id:
+            set_tenant_context(session, organization_id)
 
         cutoff = datetime.now(UTC) - timedelta(days=retention_days)
         old_snapshots = session.scalars(

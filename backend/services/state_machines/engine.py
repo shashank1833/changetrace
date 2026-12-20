@@ -117,31 +117,37 @@ class StateMachineAnalyzer:
         cls, tree: ast.AST, evidence_by_symbol: dict[str, str], fallback_evidence_id: str | None
     ) -> list[StateTransition]:
         transitions: list[StateTransition] = []
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Dict):
-                continue
-            for key, value in zip(node.keys, node.values, strict=False):
-                source = cls._state_name(key)
-                if not source or not isinstance(value, (ast.Set, ast.List, ast.Tuple)):
-                    continue
-                handler_node = cls._enclosing_handler_node(tree, node)
-                handler = handler_node.name if handler_node else None
-                evidence_id = evidence_by_symbol.get(handler or "") or fallback_evidence_id
-                if not evidence_id:
-                    continue
-                side_effects = cls._extract_side_effects(handler_node) if handler_node else []
-                for item in value.elts:
-                    target = cls._state_name(item)
-                    if target:
-                        transitions.append(
-                            StateTransition(
-                                from_state=source,
-                                to_state=target,
-                                handler=handler,
-                                side_effects=side_effects,
-                                evidence_ids=[evidence_id],
+
+        def visit(node: ast.AST, handler_node: ast.FunctionDef | ast.AsyncFunctionDef | None) -> None:
+            current_handler = (
+                node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else handler_node
+            )
+            if isinstance(node, ast.Dict):
+                for key, value in zip(node.keys, node.values, strict=False):
+                    source = cls._state_name(key)
+                    if not source or not isinstance(value, (ast.Set, ast.List, ast.Tuple)):
+                        continue
+                    handler = current_handler.name if current_handler else None
+                    evidence_id = evidence_by_symbol.get(handler or "") or fallback_evidence_id
+                    if not evidence_id:
+                        continue
+                    side_effects = cls._extract_side_effects(current_handler) if current_handler else []
+                    for item in value.elts:
+                        target = cls._state_name(item)
+                        if target:
+                            transitions.append(
+                                StateTransition(
+                                    from_state=source,
+                                    to_state=target,
+                                    handler=handler,
+                                    side_effects=side_effects,
+                                    evidence_ids=[evidence_id],
+                                )
                             )
-                        )
+            for child in ast.iter_child_nodes(node):
+                visit(child, current_handler)
+
+        visit(tree, None)
         return transitions
 
     @classmethod
@@ -238,15 +244,6 @@ class StateMachineAnalyzer:
                 elif name in {"requests.post", "requests.get", "httpx.post", "httpx.get"}:
                     side_effects.append(f"http_call: {name}")
         return sorted(set(side_effects))
-
-    @staticmethod
-    def _enclosing_handler_node(
-        tree: ast.AST, child: ast.AST
-    ) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and child in ast.walk(node):
-                return node
-        return None
 
     @staticmethod
     def _map_tests_to_transitions(machines: list[StateMachine], index: IndexedRepository) -> None:

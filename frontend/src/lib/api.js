@@ -1,11 +1,26 @@
 const API = import.meta.env.VITE_API_URL ?? ''
-const headers = { 'Content-Type': 'application/json' }
+
+export class ApiError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
 
 async function request(path, init) {
-  const response = await fetch(`${API}${path}`, { ...init, credentials: 'include', headers: { ...headers, ...init?.headers } })
+  const headers = init?.body
+    ? { 'Content-Type': 'application/json', ...init?.headers }
+    : { ...init?.headers }
+  const response = await fetch(`${API}${path}`, {
+    ...init,
+    credentials: 'include',
+    headers,
+  })
   if (!response.ok) {
     const body = await response.json().catch(() => ({ detail: `Request failed: ${response.status}` }))
-    throw new Error(typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail))
+    const msg = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+    throw new ApiError(response.status, msg)
   }
   if (response.status === 204 || response.headers.get('content-length') === '0') {
     return undefined

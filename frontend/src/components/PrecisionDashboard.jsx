@@ -23,7 +23,26 @@ export function PrecisionDashboard() {
   }
 
   useEffect(() => {
-    loadData()
+    let active = true
+    async function init() {
+      setLoading(true)
+      setError('')
+      try {
+        const [m, s] = await Promise.all([api.feedbackMetrics(), api.feedbackSummary()])
+        if (active) {
+          setMetrics(m)
+          setSummary(s)
+        }
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Failed to load precision metrics')
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    init()
+    return () => { active = false }
   }, [])
 
   return (
@@ -39,7 +58,7 @@ export function PrecisionDashboard() {
         </button>
       </div>
 
-      {error && <div className="run-status error">{error}</div>}
+      {error && <div className="run-status error" role="alert">{error}</div>}
 
       {metrics && (
         <>
@@ -50,17 +69,17 @@ export function PrecisionDashboard() {
               <div className="kpi-label">Empirical Precision</div>
             </div>
             <div className="kpi-card">
-              <div className="kpi-icon"><CheckCircle2 size={20} color="#22c55e" /></div>
+              <div className="kpi-icon"><CheckCircle2 size={20} color="var(--accent)" /></div>
               <div className="kpi-value">{metrics.accepted_count}</div>
               <div className="kpi-label">True Positives (Accepted)</div>
             </div>
             <div className="kpi-card">
-              <div className="kpi-icon"><XCircle size={20} color="#ef4444" /></div>
+              <div className="kpi-icon"><XCircle size={20} color="var(--danger)" /></div>
               <div className="kpi-value">{metrics.rejected_count}</div>
               <div className="kpi-label">False Positives (Rejected)</div>
             </div>
             <div className="kpi-card">
-              <div className="kpi-icon"><Sliders size={20} color="#3b82f6" /></div>
+              <div className="kpi-icon"><Sliders size={20} color="var(--info)" /></div>
               <div className="kpi-value">{metrics.calibrations_active}</div>
               <div className="kpi-label">Active Calibration Rules</div>
             </div>

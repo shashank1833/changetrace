@@ -45,6 +45,8 @@ class GitHubAppService:
         self.app_id = app_id or settings.github_app_id
         self.private_key = normalize_private_key(private_key or settings.github_app_private_key)
         self.environment = getattr(settings, "environment", "development")
+        self.api_base_url = getattr(settings, "github_api_base_url", "https://api.github.com").rstrip("/")
+        self.verify_ssl = bool(getattr(settings, "github_app_verify_ssl", True))
         self._token_cache: dict[str, dict[str, Any]] = {}
         self.redis_client = redis_client
         if self.redis_client is None and getattr(settings, "redis_url", None):
@@ -118,11 +120,11 @@ class GitHubAppService:
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
-        url = f"https://api.github.com/app/installations/{inst_id}/access_tokens"
+        url = f"{self.api_base_url}/app/installations/{inst_id}/access_tokens"
 
         close_client = False
         if client is None:
-            client = httpx.Client(timeout=15.0)
+            client = httpx.Client(timeout=15.0, verify=self.verify_ssl)
             close_client = True
 
         try:

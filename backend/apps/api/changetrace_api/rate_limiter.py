@@ -15,17 +15,18 @@ logger = logging.getLogger("changetrace.ratelimit")
 class DistributedRateLimiter:
     """Sliding-window distributed rate limiter using Redis with local memory fallback."""
 
-    def __init__(self, redis_url: str | None = None) -> None:
+    def __init__(self, redis_url: str | None = None, retry_cooldown_seconds: float = 30.0) -> None:
         self.settings = get_settings()
         self.redis_url = redis_url or self.settings.redis_url
+        self.retry_cooldown_seconds = retry_cooldown_seconds
         self._redis_client: Any | None = None
-        self._redis_failed = False
+        self._redis_failed_until: float = 0.0
         # Local fallback state
         self._local_windows: dict[str, deque[float]] = defaultdict(deque)
         self._local_lock = Lock()
 
     def _get_redis(self) -> Any | None:
-        if self._redis_failed or not self.redis_url:
+        if not self.redis_url or time.monotonic() < self._redis_failed_until:
             return None
         if self._redis_client is not None:
             return self._redis_client
@@ -37,7 +38,8 @@ class DistributedRateLimiter:
             return self._redis_client
         except Exception as exc:
             logger.debug("Redis rate limiter unavailable (%s); using local in-memory limiter", exc)
-            self._redis_failed = True
+            self._redis_client = None
+            self._redis_failed_until = time.monotonic() + self.retry_cooldown_seconds
             return None
 
     def is_allowed(self, client_key: str, limit: int | None = None, window_seconds: int = 60) -> bool:
@@ -65,6 +67,8 @@ class DistributedRateLimiter:
                 return True
             except Exception as exc:
                 logger.warning("Redis rate limit operation failed (%s); falling back to local memory", exc)
+                self._redis_client = None
+                self._redis_failed_until = time.monotonic() + self.retry_cooldown_seconds
 
         # Fallback: thread-safe in-memory sliding window
         monotonic_now = time.monotonic()

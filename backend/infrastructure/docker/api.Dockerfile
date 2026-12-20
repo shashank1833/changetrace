@@ -9,7 +9,7 @@ COPY packages packages
 COPY services services
 COPY workers workers
 COPY infrastructure infrastructure
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir ".[analysis]"
 RUN useradd --create-home --uid 10001 changetrace \
     && mkdir -p /var/lib/changetrace/snapshots \
     && chown -R changetrace:changetrace /app /var/lib/changetrace

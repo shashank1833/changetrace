@@ -16,6 +16,7 @@ jobs:
       - run: python backend/tests/evaluation/benchmark/run.py
       - run: python backend/tests/evaluation/cross_domain/run.py
       - run: python backend/tests/evaluation/held_out/run.py
+      - run: python backend/tests/evaluation/continuous/run.py
       - run: pip-audit -r requirements.txt
 
 

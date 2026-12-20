@@ -1,16 +1,30 @@
+import logging
 import uuid
 from typing import Any
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from .config import get_settings
 from .models import Base
 
+logger = logging.getLogger("changetrace.database")
+
 settings = get_settings()
 connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
 engine = create_engine(settings.database_url, pool_pre_ping=True, connect_args=connect_args)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+@event.listens_for(SessionLocal, "after_begin")
+def _apply_tenant_context_on_begin(session: Any, transaction: Any, connection: Any) -> None:
+    """Re-apply transaction-local RLS tenant context at the start of every transaction."""
+    org_id = session.info.get("tenant_org_id")
+    if org_id and connection.dialect.name == "postgresql":
+        connection.execute(
+            text("SELECT set_config('app.current_organization_id', :org_id, true)"),
+            {"org_id": org_id},
+        )
 
 
 def create_schema() -> None:
@@ -49,13 +63,15 @@ def set_tenant_context(session: Any, organization_id: str | uuid.UUID | None) ->
     if not organization_id:
         return
     org_str = str(organization_id)
-    try:
-        bind = session.get_bind()
-        if bind and bind.dialect.name == "postgresql":
+    session.info["tenant_org_id"] = org_str
+    bind = session.get_bind()
+    if bind and bind.dialect.name == "postgresql":
+        try:
             session.execute(
                 text("SELECT set_config('app.current_organization_id', :org_id, true)"),
                 {"org_id": org_str},
             )
-    except Exception:
-        pass
+        except Exception:
+            logger.exception("Failed to set PostgreSQL RLS tenant context for organization %s", org_str)
+            raise
 

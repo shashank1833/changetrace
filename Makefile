@@ -25,6 +25,7 @@ build:
 benchmark:
 	python -m pytest backend/tests/evaluation/test_benchmark.py -m evaluation -vv
 	python backend/tests/evaluation/benchmark/run.py
+	python backend/tests/evaluation/continuous/run.py
 
 e2e:
 	cd frontend && npm run test:e2e

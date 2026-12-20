@@ -31,7 +31,7 @@ describe('EvidenceDrawer Component', () => {
   it('renders evidence details and metadata correctly', () => {
     render(<EvidenceDrawer evidence={mockEvidence} onClose={() => {}} />)
 
-    expect(screen.getByRole('complementary', { name: /evidence viewer/i })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /evidence viewer/i })).toBeInTheDocument()
     expect(screen.getByText('backend/services/billing.py')).toBeInTheDocument()
     expect(screen.getByText(/Lines 42/)).toBeInTheDocument()
     expect(screen.getAllByText(/cancel_subscription/).length).toBeGreaterThan(0)

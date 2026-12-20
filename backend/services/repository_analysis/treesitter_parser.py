@@ -103,10 +103,15 @@ class TreeSitterParser:
     def _walk_node(self, node: Any, symbols: list[ParsedSymbol], language: str, source_text: str) -> None:
         node_type = node.type
 
-        # 1. Functions & Methods
+        # 1. Functions & Methods (Python, JS/TS, Go, Java, Rust)
         if node_type in {
-            "function_definition", "async_function_definition",
-            "function_declaration", "method_definition",
+            "function_definition",
+            "async_function_definition",
+            "function_declaration",
+            "method_definition",
+            "method_declaration",
+            "constructor_declaration",
+            "function_item",
         }:
             name = self._get_node_name(node)
             if name:
@@ -136,8 +141,17 @@ class TreeSitterParser:
                     )
                 )
 
-        # 3. Classes
-        elif node_type in {"class_definition", "class_declaration"}:
+        # 3. Classes, Structs, Interfaces, Traits & Records
+        elif node_type in {
+            "class_definition",
+            "class_declaration",
+            "interface_declaration",
+            "record_declaration",
+            "type_spec",
+            "struct_item",
+            "trait_item",
+            "impl_item",
+        }:
             name = self._get_node_name(node)
             if name:
                 symbols.append(
@@ -149,8 +163,8 @@ class TreeSitterParser:
                     )
                 )
 
-        # 4. TypeScript type aliases, union states, and enums
-        elif node_type in {"type_alias_declaration", "enum_declaration"}:
+        # 4. TypeScript / Java / Rust enums and state types
+        elif node_type in {"type_alias_declaration", "enum_declaration", "enum_item"}:
             name = self._get_node_name(node)
             if name:
                 is_state = any(k in name.lower() for k in ("status", "state", "phase", "step"))
@@ -179,9 +193,9 @@ class TreeSitterParser:
                 )
 
         # 6. Call Expressions
-        elif node_type in {"call_expression", "call"}:
+        elif node_type in {"call_expression", "call", "method_invocation", "macro_invocation"}:
             callee = self._extract_callee_name(node)
-            if callee and not callee.startswith(("console.", "print", "logger.", "logging.")):
+            if callee and not callee.startswith(("console.", "print", "logger.", "logging.", "fmt.", "log.")):
                 symbols.append(
                     ParsedSymbol(
                         name=callee,
@@ -192,7 +206,13 @@ class TreeSitterParser:
                 )
 
         # 7. Import Statements
-        elif node_type in {"import_statement", "import_from_statement"}:
+        elif node_type in {
+            "import_statement",
+            "import_from_statement",
+            "import_spec",
+            "import_declaration",
+            "use_declaration",
+        }:
             imported = self._extract_import_info(node, source_text)
             if imported:
                 symbols.append(
@@ -210,7 +230,7 @@ class TreeSitterParser:
 
     def _get_node_name(self, node: Any) -> str | None:
         for child in node.children:
-            if child.type in {"identifier", "property_identifier", "type_identifier"}:
+            if child.type in {"identifier", "property_identifier", "type_identifier", "field_identifier"}:
                 return child.text.decode("utf-8")
         return None
 
@@ -290,6 +310,21 @@ class TreeSitterParser:
         if py_imp:
             return {"module": py_imp.group(1)}
 
+        # Go: import "pkg" or alias "pkg"
+        go_match = re.search(r'"([^"]+)"', text)
+        if go_match and (text.startswith("import") or "/" in go_match.group(1)):
+            return {"module": go_match.group(1)}
+
+        # Java: import com.example.Foo;
+        java_match = re.search(r"^\s*import\s+(?:static\s+)?([a-zA-Z0-9_.*]+)\s*;", text)
+        if java_match:
+            return {"module": java_match.group(1)}
+
+        # Rust: use crate::foo::bar;
+        rust_match = re.search(r"^\s*(?:pub\s+)?use\s+([a-zA-Z0-9_:{}*,\s]+)\s*;", text)
+        if rust_match:
+            return {"module": rust_match.group(1).strip()}
+
         return None
 
     def _detect_node_side_effects(self, node: Any, source_text: str) -> list[str]:
@@ -342,6 +377,17 @@ class TreeSitterParser:
                         )
                     )
             return symbols
+
+        # Go, Java, Rust extraction
+        if language in {"go", "java", "rust"} or file_path.endswith((".go", ".java", ".rs")):
+            lang = (
+                "go"
+                if language == "go" or file_path.endswith(".go")
+                else "java"
+                if language == "java" or file_path.endswith(".java")
+                else "rust"
+            )
+            return self._fallback_extract_systems(lines, lang)
 
         for idx, line in enumerate(lines, 1):
             stripped = line.strip()
@@ -456,5 +502,185 @@ class TreeSitterParser:
                         line_end=idx,
                     )
                 )
+
+        return symbols
+
+    def _fallback_extract_systems(self, lines: list[str], language: str) -> list[ParsedSymbol]:
+        """Extract functions, structs/classes, enums, routes, and imports for Go, Java, and Rust."""
+        symbols: list[ParsedSymbol] = []
+        state_keys = ("state", "status", "phase", "step")
+
+        for idx, line in enumerate(lines, 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("//") or stripped.startswith("/*"):
+                continue
+            window = "\n".join(lines[idx - 1 : min(len(lines), idx + 20)])
+
+            if language == "go":
+                fn_m = re.match(r"^func\s+(?:\([^)]+\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", stripped)
+                if fn_m:
+                    fx = self._detect_text_side_effects(window)
+                    symbols.append(
+                        ParsedSymbol(
+                            name=fn_m.group(1),
+                            kind="function",
+                            line_start=idx,
+                            line_end=idx + 5,
+                            details={"side_effects": fx} if fx else {},
+                        )
+                    )
+                type_m = re.match(r"^type\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:struct|interface)\b", stripped)
+                if type_m:
+                    tname = type_m.group(1)
+                    symbols.append(
+                        ParsedSymbol(
+                            name=tname,
+                            kind="state" if any(k in tname.lower() for k in state_keys) else "class",
+                            line_start=idx,
+                            line_end=idx + 5,
+                        )
+                    )
+                route_m = re.search(
+                    r'(?:HandleFunc|\.(GET|POST|PUT|PATCH|DELETE))\s*\(\s*"([^"]+)"',
+                    stripped,
+                )
+                if route_m:
+                    method = (route_m.group(1) or "ANY").upper()
+                    path = route_m.group(2)
+                    symbols.append(
+                        ParsedSymbol(
+                            name=f"{method} {path}",
+                            kind="route",
+                            line_start=idx,
+                            line_end=idx,
+                            details={"method": method, "path": path, "framework": "go-http"},
+                        )
+                    )
+                imp_m = re.match(r'^(?:import\s+)?"([^"]+)"', stripped)
+                if imp_m:
+                    symbols.append(
+                        ParsedSymbol(
+                            name=imp_m.group(1),
+                            kind="import",
+                            line_start=idx,
+                            line_end=idx,
+                            details={"module": imp_m.group(1)},
+                        )
+                    )
+
+            elif language == "java":
+                cls_m = re.match(
+                    r"^(?:public|private|protected)?\s*(?:abstract|final|static)?\s*"
+                    r"(class|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)",
+                    stripped,
+                )
+                if cls_m:
+                    kind_kw, cname = cls_m.group(1), cls_m.group(2)
+                    is_state = kind_kw == "enum" or any(k in cname.lower() for k in state_keys)
+                    symbols.append(
+                        ParsedSymbol(
+                            name=cname,
+                            kind="state" if is_state else "class",
+                            line_start=idx,
+                            line_end=idx + 10,
+                        )
+                    )
+                meth_m = re.match(
+                    r"^(?:public|private|protected)\s+(?:static\s+)?(?:final\s+)?"
+                    r"[A-Za-z0-9_<>\[\],\s]+\s+([a-zA-Z_][A-Za-z0-9_]*)\s*\(",
+                    stripped,
+                )
+                if meth_m and meth_m.group(1) not in {"if", "for", "while", "switch", "catch"}:
+                    fx = self._detect_text_side_effects(window)
+                    symbols.append(
+                        ParsedSymbol(
+                            name=meth_m.group(1),
+                            kind="function",
+                            line_start=idx,
+                            line_end=idx + 5,
+                            details={"side_effects": fx} if fx else {},
+                        )
+                    )
+                ann_m = re.search(
+                    r"@(GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|RequestMapping)"
+                    r'\s*\(\s*(?:value\s*=\s*)?"([^"]+)"',
+                    stripped,
+                )
+                if ann_m:
+                    method = ann_m.group(1).replace("Mapping", "").upper()
+                    if method == "REQUEST":
+                        method = "ANY"
+                    symbols.append(
+                        ParsedSymbol(
+                            name=f"{method} {ann_m.group(2)}",
+                            kind="route",
+                            line_start=idx,
+                            line_end=idx,
+                            details={"method": method, "path": ann_m.group(2), "framework": "spring"},
+                        )
+                    )
+                imp_m = re.match(r"^import\s+(?:static\s+)?([a-zA-Z0-9_.*]+)\s*;", stripped)
+                if imp_m:
+                    symbols.append(
+                        ParsedSymbol(
+                            name=imp_m.group(1),
+                            kind="import",
+                            line_start=idx,
+                            line_end=idx,
+                            details={"module": imp_m.group(1)},
+                        )
+                    )
+
+            elif language == "rust":
+                fn_m = re.match(r"^(?:pub\s+)?(?:async\s+)?fn\s+([a-zA-Z_][A-Za-z0-9_]*)\s*[<(]", stripped)
+                if fn_m:
+                    fx = self._detect_text_side_effects(window)
+                    symbols.append(
+                        ParsedSymbol(
+                            name=fn_m.group(1),
+                            kind="function",
+                            line_start=idx,
+                            line_end=idx + 5,
+                            details={"side_effects": fx} if fx else {},
+                        )
+                    )
+                item_m = re.match(
+                    r"^(?:pub\s+)?(struct|enum|trait|impl)\s+([A-Za-z_][A-Za-z0-9_]*)",
+                    stripped,
+                )
+                if item_m:
+                    ikind, iname = item_m.group(1), item_m.group(2)
+                    is_state = ikind == "enum" or any(k in iname.lower() for k in state_keys)
+                    symbols.append(
+                        ParsedSymbol(
+                            name=iname,
+                            kind="state" if is_state else "class",
+                            line_start=idx,
+                            line_end=idx + 5,
+                        )
+                    )
+                actix_m = re.search(r'#\[(get|post|put|delete|patch)\s*\(\s*"([^"]+)"', stripped)
+                if actix_m:
+                    method, path = actix_m.group(1).upper(), actix_m.group(2)
+                    symbols.append(
+                        ParsedSymbol(
+                            name=f"{method} {path}",
+                            kind="route",
+                            line_start=idx,
+                            line_end=idx,
+                            details={"method": method, "path": path, "framework": "actix"},
+                        )
+                    )
+                use_m = re.match(r"^(?:pub\s+)?use\s+([a-zA-Z0-9_:{}*,\s]+)\s*;", stripped)
+                if use_m:
+                    symbols.append(
+                        ParsedSymbol(
+                            name=use_m.group(1).strip(),
+                            kind="import",
+                            line_start=idx,
+                            line_end=idx,
+                            details={"module": use_m.group(1).strip()},
+                        )
+                    )
 
         return symbols

@@ -12,7 +12,6 @@ services:
       retries: 10
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./backend/infrastructure/migrations/versions:/docker-entrypoint-initdb.d:ro
     ports:
       - "127.0.0.1:5432:5432"
   redis:
@@ -43,8 +42,6 @@ services:
       CHANGETRACE_SESSION_SECRET: ${CHANGETRACE_SESSION_SECRET:-changetrace-secret-session-key-32chars}
     volumes:
       - ./backend/tests/evaluation/demo_repository:/workspace/demo:ro
-      - C:/Users/shash/Desktop/Smart-Resume-Analyzer:/workspace/smart-resume-analyzer:ro
-      - C:/Users/shash/test_repositories:/workspace/test_repositories:ro
       - snapshot_data:/var/lib/changetrace/snapshots
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
@@ -68,8 +65,6 @@ services:
       CHANGETRACE_SESSION_SECRET: ${CHANGETRACE_SESSION_SECRET:-changetrace-secret-session-key-32chars}
     volumes:
       - ./backend/tests/evaluation/demo_repository:/workspace/demo:ro
-      - C:/Users/shash/Desktop/Smart-Resume-Analyzer:/workspace/smart-resume-analyzer:ro
-      - C:/Users/shash/test_repositories:/workspace/test_repositories:ro
       - snapshot_data:/var/lib/changetrace/snapshots
     depends_on:
       postgres: { condition: service_healthy }

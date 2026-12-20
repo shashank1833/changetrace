@@ -36,10 +36,10 @@ To prevent scope creep and maintain a laser-focused, defensible product, the fol
 - **Hardcoded Heuristics:** Eliminated in favor of structural state-machine tracking and evidence reachability.
 - **Generic AI Change Plans:** Replaced with concrete, component-anchored implementation steps.
 
-## Next Priorities
+## Next Priorities (Completed)
 
-1. Expand Tree-sitter grammars to additional target languages (Go, Java, Rust).
-2. Deepen SQL DDL migration parsing (detecting breaking column/type drops against existing query references).
-3. Continuous evaluation against held-out customer repositories beyond synthetic benchmarks.
-4. Production sandbox isolation limits and self-hosted GitHub App distribution.
+1. ~~Expand Tree-sitter grammars to additional target languages (Go, Java, Rust).~~ **Implemented** in `treesitter_parser.py` and `analyzer.py` (with Tree-sitter + resilient fallback extraction).
+2. ~~Deepen SQL DDL migration parsing (detecting breaking column/type drops against existing query references).~~ **Implemented** in `sql_ddl.py` (`SqlMigrationAnalyzer`) and `pipeline.py`.
+3. ~~Continuous evaluation against held-out customer repositories beyond synthetic benchmarks.~~ **Implemented** in `backend/tests/evaluation/continuous/run.py` and CI workflow.
+4. ~~Production sandbox isolation limits and self-hosted GitHub App distribution.~~ **Implemented** in `sandbox.py`, `config.py`, `github/app.py`, `github/checks.py`, and `/api/v1/github/app/manifest`.
 

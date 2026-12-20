@@ -120,12 +120,54 @@ class IncrementalIndexer:
         reindexed_count = 0
         files_to_reindex: list[tuple[str, Path, str]] = []
 
+        # Pre-group base index entries by file path for O(F + N) reuse
+        from collections import defaultdict
+        evidence_by_file: dict[str, list] = defaultdict(list)
+        for ev in base_index.evidence:
+            evidence_by_file[ev.location.file].append(ev)
+        components_by_file: dict[str, list] = defaultdict(list)
+        for comp in base_index.components:
+            components_by_file[comp.location.file].append(comp)
+        imports_by_file: dict[str, list] = defaultdict(list)
+        for imp in base_index.imports:
+            imports_by_file[imp[0]].append(imp)
+        calls_by_file: dict[str, list] = defaultdict(list)
+        for call in base_index.calls:
+            calls_by_file[call[2]].append(call)
+
+        import time as _time
+        from services.repository_analysis.sandbox import SandboxViolationError
+        scan_started_at = _time.monotonic()
+        total_bytes = 0
+        file_count = 0
+        sandbox = self.analyzer.sandbox
+
         for rel, path in current_files.items():
             try:
+                sandbox.check_scan_timeout(scan_started_at)
+            except SandboxViolationError as exc:
+                new_index.parse_warnings.append(str(exc))
+                break
+            try:
+                sandbox.validate_path(path, new_root)
+                file_size = sandbox.check_file_size(path)
+            except SandboxViolationError as exc:
+                new_index.parse_warnings.append(f"Sandbox limit exceeded for {path}: {exc}")
+                continue
+            if file_count >= sandbox.limits.max_files_count:
+                new_index.parse_warnings.append(f"Reached max file scan count limit ({sandbox.limits.max_files_count})")
+                break
+            if total_bytes + file_size > sandbox.limits.max_total_bytes:
+                new_index.parse_warnings.append(f"Reached max repository size limit ({sandbox.limits.max_total_bytes} bytes)")
+                break
+            try:
                 text = path.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError) as exc:
+                sandbox.check_binary_content(text, path.name)
+            except (UnicodeDecodeError, OSError, SandboxViolationError) as exc:
                 new_index.parse_warnings.append(f"Skipped {path}: {exc}")
                 continue
+            total_bytes += file_size
+            file_count += 1
 
             is_changed = (
                 rel in explicit_changed_files
@@ -136,13 +178,11 @@ class IncrementalIndexer:
             if not is_changed:
                 # Strong evidence invariant check: verify line bounds match text
                 lines = text.splitlines()
-                evidence_valid = True
-                for ev in base_index.evidence:
-                    if ev.location.file == rel:
-                        lstart, lend = ev.location.line_start - 1, ev.location.line_end
-                        if lstart < 0 or lend > len(lines):
-                            evidence_valid = False
-                            break
+                file_evidence = evidence_by_file.get(rel, [])
+                evidence_valid = all(
+                    0 <= ev.location.line_start - 1 and ev.location.line_end <= len(lines)
+                    for ev in file_evidence
+                )
 
                 if not evidence_valid:
                     files_to_reindex.append((rel, path, text))
@@ -151,31 +191,20 @@ class IncrementalIndexer:
                 reused_count += 1
                 new_index.file_text[rel] = text
 
-                # Copy evidence with updated snapshot/commit IDs
-                for ev in base_index.evidence:
-                    if ev.location.file == rel:
-                        new_ev = ev.model_copy(
+                for ev in file_evidence:
+                    new_index.evidence.append(
+                        ev.model_copy(
                             update={
                                 "repository_snapshot_id": new_snapshot_id,
                                 "commit_sha": new_commit_sha,
                                 "repository_id": repository_id,
                             }
                         )
-                        new_index.evidence.append(new_ev)
-
-                # Copy components
-                for comp in base_index.components:
-                    if comp.location.file == rel:
-                        new_index.components.append(comp.model_copy())
-
-                # Copy imports and calls for this file
-                for imp in base_index.imports:
-                    if imp[0] == rel:
-                        new_index.imports.append(imp)
-                for caller, called, file in base_index.calls:
-                    if file == rel:
-                        new_index.calls.append((caller, called, file))
-
+                    )
+                for comp in components_by_file.get(rel, []):
+                    new_index.components.append(comp.model_copy())
+                new_index.imports.extend(imports_by_file.get(rel, []))
+                new_index.calls.extend(calls_by_file.get(rel, []))
                 self.analyzer._index_terms(new_index, rel, text)
             else:
                 files_to_reindex.append((rel, path, text))
@@ -186,37 +215,10 @@ class IncrementalIndexer:
                 f"Too many modified files ({len(files_to_reindex)}/{total_files}); falling back to full scan"
             )
 
-        # Parse reindexed files
+        # Parse reindexed files using unified RepositoryAnalyzer.index_file
         for rel, path, text in files_to_reindex:
             reindexed_count += 1
-            new_index.file_text[rel] = text
-            from changetrace_schemas import ComponentType
-            self.analyzer._add(
-                new_index,
-                rel,
-                1,
-                max(1, len(text.splitlines())),
-                rel,
-                ComponentType.FILE,
-                "Source file in repository snapshot",
-            )
-            if path.suffix == ".py":
-                self.analyzer._parse_python(new_index, rel, text)
-            elif path.suffix in {".ts", ".tsx", ".js", ".jsx"}:
-                self.analyzer._parse_javascript(new_index, rel, text)
-            elif path.suffix == ".sql":
-                self.analyzer._parse_sql(new_index, rel, text)
-            elif path.suffix == ".md":
-                self.analyzer._add(
-                    new_index,
-                    rel,
-                    1,
-                    max(1, len(text.splitlines())),
-                    rel,
-                    ComponentType.DOCUMENT,
-                    "Repository documentation",
-                )
-            self.analyzer._index_terms(new_index, rel, text)
+            self.analyzer.index_file(new_index, rel, path.suffix.lower(), text)
 
         # Rebuild and sanitize cross-file relationships:
         # Purge imports and calls that point to deleted files or vanished symbols

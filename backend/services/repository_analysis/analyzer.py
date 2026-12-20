@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from changetrace_schemas import Component, ComponentType, Evidence, EvidenceType
 from services.repository_analysis.sandbox import ParserSandbox, SandboxViolationError
 from services.repository_analysis.treesitter_parser import TreeSitterParser
 
-SUPPORTED_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".sql", ".md"}
+SUPPORTED_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".java", ".rs", ".sql", ".md"}
 IGNORED_PARTS = {".git", "node_modules", ".venv", "venv", "dist", "build", "coverage", "__pycache__"}
 
 
@@ -69,7 +70,7 @@ class RepositoryAnalyzer:
             commit_sha=commit_sha,
             repository_id=repository_id,
         )
-        self.sandbox.apply_process_limits()
+        scan_started_at = time.monotonic()
         total_bytes = 0
         file_count = 0
         import os
@@ -80,6 +81,11 @@ class RepositoryAnalyzer:
                 paths.append(Path(dirpath) / filename)
         paths.sort()
         for path in paths:
+            try:
+                self.sandbox.check_scan_timeout(scan_started_at)
+            except SandboxViolationError as exc:
+                index.parse_warnings.append(str(exc))
+                break
             if path.is_symlink() or not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
                 continue
             try:
@@ -100,41 +106,49 @@ class RepositoryAnalyzer:
 
             try:
                 text = path.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError) as exc:
+                self.sandbox.check_binary_content(text, path.name)
+            except (UnicodeDecodeError, OSError, SandboxViolationError) as exc:
                 index.parse_warnings.append(f"Skipped {path}: {exc}")
                 continue
 
             total_bytes += file_size
             file_count += 1
             relative = path.relative_to(root).as_posix()
-            index.file_text[relative] = text
+            self.index_file(index, relative, path.suffix.lower(), text)
+        return index
+
+    def index_file(self, index: IndexedRepository, relative: str, suffix: str, text: str) -> None:
+        """Index a single source file into the given IndexedRepository."""
+        index.file_text[relative] = text
+        self._add(
+            index,
+            relative,
+            1,
+            max(1, len(text.splitlines())),
+            relative,
+            ComponentType.FILE,
+            "Source file in repository snapshot",
+        )
+        if suffix == ".py":
+            self._parse_python(index, relative, text)
+        elif suffix in {".ts", ".tsx", ".js", ".jsx"}:
+            self._parse_javascript(index, relative, text)
+        elif suffix in {".go", ".java", ".rs"}:
+            lang = {".go": "go", ".java": "java", ".rs": "rust"}[suffix]
+            self._parse_systems_language(index, relative, text, lang)
+        elif suffix == ".sql":
+            self._parse_sql(index, relative, text)
+        elif suffix == ".md":
             self._add(
                 index,
                 relative,
                 1,
                 max(1, len(text.splitlines())),
                 relative,
-                ComponentType.FILE,
-                "Source file in repository snapshot",
+                ComponentType.DOCUMENT,
+                "Repository documentation",
             )
-            if path.suffix == ".py":
-                self._parse_python(index, relative, text)
-            elif path.suffix in {".ts", ".tsx", ".js", ".jsx"}:
-                self._parse_javascript(index, relative, text)
-            elif path.suffix == ".sql":
-                self._parse_sql(index, relative, text)
-            elif path.suffix == ".md":
-                self._add(
-                    index,
-                    relative,
-                    1,
-                    max(1, len(text.splitlines())),
-                    relative,
-                    ComponentType.DOCUMENT,
-                    "Repository documentation",
-                )
-            self._index_terms(index, relative, text)
-        return index
+        self._index_terms(index, relative, text)
 
     def _add(
         self, index: IndexedRepository, file: str, start: int, end: int, name: str, kind: ComponentType, reason: str
@@ -297,6 +311,52 @@ class RepositoryAnalyzer:
             index.imports.append((file, match.group(1), str(text.count("\n", 0, match.start()) + 1)))
         for match in re.finditer(r"\b(\w+)\s*\(", text):
             index.calls.append((file, match.group(1), file))
+
+    def _parse_systems_language(self, index: IndexedRepository, file: str, text: str, language: str) -> None:
+        parser = self.treesitter or TreeSitterParser()
+        symbols = parser.extract_symbols(text, language, file)
+        is_test_file = any(tok in file.lower() for tok in ("_test.go", "/test/", "tests/", "_test.rs"))
+        for sym in symbols:
+            if sym.kind == "import":
+                mod = sym.details.get("module") or sym.name
+                index.imports.append((file, mod, str(sym.line_start)))
+                continue
+            if sym.kind == "call":
+                index.calls.append((file, sym.name, file))
+                continue
+            fn_kind = (
+                ComponentType.TEST
+                if is_test_file or sym.name.startswith("Test")
+                else ComponentType.FUNCTION
+            )
+            kind = {
+                "function": fn_kind,
+                "class": ComponentType.CLASS,
+                "state": ComponentType.STATE,
+                "route": ComponentType.API,
+            }.get(sym.kind, ComponentType.FUNCTION)
+            self._add(
+                index,
+                file,
+                sym.line_start,
+                sym.line_end,
+                sym.name,
+                kind,
+                f"{language.title()} {sym.kind} extracted",
+            )
+            effects = sym.details.get("side_effects") or []
+            if "http_call" in effects:
+                self._add(
+                    index, file, sym.line_start, sym.line_end, sym.name, ComponentType.INTEGRATION, "External HTTP call"
+                )
+            if "db_mutation" in effects:
+                self._add(
+                    index, file, sym.line_start, sym.line_end, sym.name, ComponentType.DATABASE, "Database mutation"
+                )
+        for match in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", text):
+            callee = match.group(1)
+            if callee not in {"if", "for", "while", "switch", "match", "return", "func", "fn"}:
+                index.calls.append((file, callee, file))
 
     def _parse_sql(self, index: IndexedRepository, file: str, text: str) -> None:
         for match in re.finditer(r"\b(?:CREATE\s+TABLE|FROM|JOIN|UPDATE|INTO)\s+([\w.]+)", text, re.I):

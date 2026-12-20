@@ -20,7 +20,7 @@ from changetrace_schemas import (
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response, WebSocket, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from services.feedback import FeedbackCalibrationEngine
@@ -96,7 +96,7 @@ async def secure_and_trace(request: Request, call_next):
     direct_host = request.client.host if request.client else "unknown"
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded and _is_loopback(direct_host):
-        client_key = forwarded.split(",")[0].strip()
+        client_key = forwarded.split(",")[-1].strip()
     else:
         client_key = direct_host
 
@@ -138,8 +138,55 @@ def health():
     return {"status": "ok", "version": app.version}
 
 
+@app.get("/ready")
+def readiness(session: Session = Depends(get_session)):
+    try:
+        session.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    return {"status": "ready", "database": "ok"}
+
+
+@app.get("/api/v1/auth/dev/login")
+def dev_login():
+    """Issue a development session cookie when running in non-production development mode."""
+    if settings.environment == "production" or settings.auth_mode != "development":
+        raise HTTPException(404, "Not found")
+    with SessionLocal() as session:
+        user_id = "00000000-0000-0000-0000-000000000001"
+        org_id = "00000000-0000-0000-0000-000000000001"
+        user = session.get(User, user_id)
+        if user is None:
+            user = User(
+                id=user_id,
+                organization_id=org_id,
+                email="dev@changetrace.local",
+                role="OWNER",
+            )
+            session.add(user)
+            session.commit()
+        token, _ = create_session(user_id)
+    response = RedirectResponse(settings.web_url, status_code=302)
+    response.set_cookie(
+        "changetrace_session",
+        token,
+        max_age=settings.session_ttl_seconds,
+        path="/",
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
+    return response
+
+
 @app.get("/api/v1/auth/github/login")
-def github_login():
+def github_login(request: Request):
+    cb_url = httpx.URL(settings.github_callback_url)
+    req_host = (request.headers.get("host") or "").split(":")[0].lower()
+    cb_host = (cb_url.host or "").lower()
+    if req_host in {"127.0.0.1", "localhost"} and cb_host in {"127.0.0.1", "localhost"} and req_host != cb_host:
+        netloc = cb_url.netloc.decode("ascii") if isinstance(cb_url.netloc, bytes) else str(cb_url.netloc)
+        return RedirectResponse(f"{cb_url.scheme}://{netloc}/api/v1/auth/github/login", status_code=302)
     if not settings.github_client_id or not settings.github_client_secret:
         if settings.auth_mode == "development":
             with SessionLocal() as session:
@@ -161,6 +208,7 @@ def github_login():
                 "changetrace_session",
                 token,
                 max_age=settings.session_ttl_seconds,
+                path="/",
                 httponly=True,
                 secure=settings.session_cookie_secure,
                 samesite="lax",
@@ -168,8 +216,9 @@ def github_login():
             return response
         raise HTTPException(503, "GitHub OAuth is not configured")
     state = oauth_state()
+    gh_web = settings.github_web_base_url.rstrip("/")
     url = httpx.URL(
-        "https://github.com/login/oauth/authorize",
+        f"{gh_web}/login/oauth/authorize",
         params={
             "client_id": settings.github_client_id,
             "redirect_uri": settings.github_callback_url,
@@ -190,9 +239,11 @@ def github_callback(code: str, state: str, request: Request):
     if not cookie_state or not hmac.compare_digest(cookie_state, state):
         raise HTTPException(400, "OAuth state mismatch")
     validate_oauth_state(state)
-    with httpx.Client(timeout=10) as client:
+    gh_web = settings.github_web_base_url.rstrip("/")
+    gh_api = settings.github_api_base_url.rstrip("/")
+    with httpx.Client(timeout=10, verify=settings.github_app_verify_ssl) as client:
         token_response = client.post(
-            "https://github.com/login/oauth/access_token",
+            f"{gh_web}/login/oauth/access_token",
             json={
                 "client_id": settings.github_client_id,
                 "client_secret": settings.github_client_secret,
@@ -202,20 +253,26 @@ def github_callback(code: str, state: str, request: Request):
             headers={"Accept": "application/json"},
         )
         token_response.raise_for_status()
-        access_token = token_response.json().get("access_token")
+        token_data = token_response.json()
+        access_token = token_data.get("access_token")
         if not access_token:
+            logger.warning(
+                "GitHub OAuth token exchange failed: error=%s description=%s",
+                token_data.get("error"),
+                token_data.get("error_description"),
+            )
             raise HTTPException(401, "GitHub denied authentication")
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
-        profile_response = client.get("https://api.github.com/user", headers=headers)
+        profile_response = client.get(f"{gh_api}/user", headers=headers)
         profile_response.raise_for_status()
         profile = profile_response.json()
         email = profile.get("email")
         if not email:
-            emails_response = client.get("https://api.github.com/user/emails", headers=headers)
+            emails_response = client.get(f"{gh_api}/user/emails", headers=headers)
             emails_response.raise_for_status()
             emails = emails_response.json()
             email = next((item["email"] for item in emails if item.get("primary") and item.get("verified")), None)
@@ -238,6 +295,7 @@ def github_callback(code: str, state: str, request: Request):
         "changetrace_session",
         token,
         max_age=settings.session_ttl_seconds,
+        path="/",
         httponly=True,
         secure=settings.session_cookie_secure,
         samesite="lax",
@@ -270,7 +328,13 @@ def auth_me(
 def logout(request: Request):
     revoke_session(request.cookies.get("changetrace_session"))
     response = Response(status_code=204)
-    response.delete_cookie("changetrace_session", path="/", httponly=True, samesite="lax")
+    response.delete_cookie(
+        "changetrace_session",
+        path="/",
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
     return response
 
 
@@ -334,8 +398,19 @@ def create_repository(
     return _repository_view(repository)
 
 
+def get_tenant_session(
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+) -> Session:
+    """Bind PostgreSQL RLS tenant context for the current request's organization."""
+    set_tenant_context(session, principal.organization_id)
+    return session
+
+
 @app.get("/api/v1/repositories")
-def list_repositories(session: Session = Depends(get_session), principal: Principal = Depends(current_principal)):
+def list_repositories(
+    session: Session = Depends(get_tenant_session), principal: Principal = Depends(current_principal)
+):
     items = session.scalars(
         select(Repository).where(Repository.organization_id == str(principal.organization_id))
     ).all()
@@ -448,7 +523,9 @@ def create_change(
 
 
 @app.get("/api/v1/changes")
-def list_changes(session: Session = Depends(get_session), principal: Principal = Depends(current_principal)):
+def list_changes(
+    session: Session = Depends(get_tenant_session), principal: Principal = Depends(current_principal)
+):
     items = session.scalars(
         select(ChangeRequest).where(ChangeRequest.organization_id == str(principal.organization_id))
     ).all()
@@ -481,24 +558,27 @@ def analyze_change(
     session.add(job)
     _audit(session, principal, "analysis.queue", "analysis_job", job.id)
     session.commit()
+    org_id = str(principal.organization_id)
     if settings.queue_mode == "redis":
         try:
             from redis import Redis
             from rq import Queue, Retry
 
             queue = Queue("changetrace", connection=Redis.from_url(settings.redis_url))
-            queue.enqueue(_run_analysis_job, job.id, retry=Retry(max=2, interval=[10, 30]))
+            queue.enqueue(_run_analysis_job, job.id, org_id, retry=Retry(max=2, interval=[10, 30]))
         except Exception as exc:
             logger.warning("Redis queue unavailable (%s); falling back to inline background execution", exc)
-            background.add_task(_run_analysis_job, job.id)
+            background.add_task(_run_analysis_job, job.id, org_id)
     else:
         # Inline background execution keeps contributor setup credential-free.
-        background.add_task(_run_analysis_job, job.id)
+        background.add_task(_run_analysis_job, job.id, org_id)
     return _job_view(job)
 
 
-def _run_analysis_job(job_id: str) -> None:
+def _run_analysis_job(job_id: str, organization_id: str | None = None) -> None:
     with SessionLocal() as session:
+        if organization_id:
+            set_tenant_context(session, organization_id)
         job = session.get(AnalysisJob, job_id)
         if not job:
             return
@@ -680,6 +760,7 @@ async def job_events(websocket: WebSocket, job_id: str):
     await websocket.accept()
     for _ in range(120):
         with SessionLocal() as session:
+            set_tenant_context(session, organization_id)
             job = session.scalar(
                 select(AnalysisJob).where(
                     AnalysisJob.id == job_id,
@@ -783,7 +864,9 @@ def risks(
 
 
 @app.get("/api/v1/risks/{risk_id}")
-def risk(risk_id: str, session: Session = Depends(get_session), principal: Principal = Depends(current_principal)):
+def risk(
+    risk_id: str, session: Session = Depends(get_tenant_session), principal: Principal = Depends(current_principal)
+):
     runs = session.scalars(
         select(AnalysisRun)
         .where(AnalysisRun.organization_id == str(principal.organization_id))
@@ -799,7 +882,7 @@ def risk(risk_id: str, session: Session = Depends(get_session), principal: Princ
 
 @app.get("/api/v1/evidence/{evidence_id}")
 def evidence(
-    evidence_id: str, session: Session = Depends(get_session), principal: Principal = Depends(current_principal)
+    evidence_id: str, session: Session = Depends(get_tenant_session), principal: Principal = Depends(current_principal)
 ):
     # Resolve through indexed tenant-owned repository snapshots to prevent O(N*M) memory exhaustion
     record = session.scalar(
@@ -923,7 +1006,7 @@ def _feedback_records_and_profile(session: Session, principal: Principal):
 
 @app.get("/api/v1/feedback/metrics")
 def get_feedback_metrics(
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_tenant_session),
     principal: Principal = Depends(current_principal),
 ):
     feedbacks, profile = _feedback_records_and_profile(session, principal)
@@ -967,7 +1050,7 @@ def get_feedback_metrics(
 
 @app.get("/api/v1/feedback/summary")
 def get_feedback_summary(
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_tenant_session),
     principal: Principal = Depends(current_principal),
 ):
     _, profile = _feedback_records_and_profile(session, principal)
@@ -1010,18 +1093,6 @@ def _safe_local_path(source_path: str) -> Path:
         ):
             return (workspace_root / "demo").resolve()
 
-    # Check for mounted Smart-Resume-Analyzer
-    if (workspace_root / "smart-resume-analyzer").exists():
-        if "smart-resume-analyzer" in normalized.lower():
-            return (workspace_root / "smart-resume-analyzer").resolve()
-
-    # Check for mounted test_repositories
-    if (workspace_root / "test_repositories").exists():
-        if "career-navigator-ai" in normalized.lower():
-            return (workspace_root / "test_repositories" / "career-navigator-ai").resolve()
-        if "facial-emotion-recognition" in normalized.lower():
-            return (workspace_root / "test_repositories" / "Facial-Emotion-Recognition-Using-Deep-Learning").resolve()
-
     # If it is a relative path or subfolder within workspace_root
     for c in (workspace_root / source_path, workspace_root / "backend" / source_path):
         candidate = c.resolve()
@@ -1048,6 +1119,31 @@ def _safe_local_path(source_path: str) -> Path:
                 if repo_candidate.exists() and in_root:
                     return repo_candidate
     raise ValueError("Repository path is outside configured repository roots")
+
+
+@app.get("/api/v1/github/app/manifest")
+def get_github_app_manifest(principal: Principal = Depends(current_principal)):
+    """Return a GitHub App Manifest for self-hosted / GitHub Enterprise Server registration."""
+    settings = get_settings()
+    web_base = settings.web_url.rstrip("/")
+    gh_web = settings.github_web_base_url.rstrip("/")
+    return {
+        "name": "ChangeTrace",
+        "url": web_base,
+        "hook_attributes": {"url": f"{web_base}/api/v1/github/webhooks", "active": True},
+        "redirect_url": f"{web_base}/github/setup",
+        "callback_urls": [settings.github_callback_url],
+        "setup_url": f"{web_base}/github/install",
+        "public": False,
+        "default_permissions": {
+            "checks": "write",
+            "contents": "read",
+            "metadata": "read",
+            "pull_requests": "write",
+        },
+        "default_events": ["pull_request", "push", "installation"],
+        "registration_url": f"{gh_web}/settings/apps/new",
+    }
 
 
 def _repository_view(item: Repository) -> dict:

@@ -83,4 +83,29 @@ describe('App Component', () => {
       expect(screen.getByText(/Precision & Feedback Dashboard/i)).toBeInTheDocument()
     })
   })
+
+  it('toggles between light and dark color schemes', () => {
+    const meta = document.createElement('meta')
+    meta.name = 'color-scheme'
+    meta.content = 'light dark'
+    document.head.appendChild(meta)
+
+    render(<App />)
+    const toggle = screen.getByRole('button', { name: /switch to (dark|light) mode/i })
+    fireEvent.click(toggle)
+    expect(['light', 'dark']).toContain(meta.content)
+
+    meta.remove()
+    localStorage.removeItem('color-scheme')
+  })
+
+  it('renders intro workflow steps and applies preset change request', () => {
+    render(<App />)
+    expect(screen.getByText(/Index & Parse Diff/i)).toBeInTheDocument()
+    const preset = screen.getByRole('button', { name: /SQL column drop/i })
+    fireEvent.click(preset)
+    expect(screen.getByLabelText('Change request')).toHaveValue(
+      'Drop legacy_code column from orders table and update downstream reporting queries.'
+    )
+  })
 })

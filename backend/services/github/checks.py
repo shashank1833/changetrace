@@ -31,8 +31,21 @@ def _validate_pr_number(pr_number: int) -> int:
 class GitHubChecksService:
     """Publishes GitHub Check Runs and PR Comments summarizing ChangeTrace simulation results."""
 
-    def __init__(self, token: str | None = None) -> None:
+    def __init__(
+        self,
+        token: str | None = None,
+        api_base_url: str | None = None,
+        verify_ssl: bool | None = None,
+    ) -> None:
+        from apps.api.changetrace_api.config import get_settings
+
+        settings = get_settings()
         self.token = token
+        base_url = api_base_url or getattr(settings, "github_api_base_url", None) or "https://api.github.com"
+        self.api_base_url = str(base_url).rstrip("/")
+        self.verify_ssl = (
+            verify_ssl if verify_ssl is not None else bool(getattr(settings, "github_app_verify_ssl", True))
+        )
 
     def build_summary_markdown(self, result: AnalysisResult) -> str:
         decision_emoji = {
@@ -131,7 +144,7 @@ class GitHubChecksService:
             "X-GitHub-Api-Version": "2022-11-28",
         }
         close_client = client is None
-        cli = httpx.Client(timeout=15.0) if client is None else client
+        cli = httpx.Client(timeout=15.0, verify=self.verify_ssl) if client is None else client
         try:
             response = cli.post(url, json=payload, headers=headers)
             response.raise_for_status()
@@ -175,7 +188,7 @@ class GitHubChecksService:
             },
         }
         return self._post_api(
-            f"https://api.github.com/repos/{valid_repo}/check-runs",
+            f"{self.api_base_url}/repos/{valid_repo}/check-runs",
             body,
             auth_token,
             client,
@@ -198,7 +211,7 @@ class GitHubChecksService:
             return {"status": "skipped", "reason": "no_token"}
 
         return self._post_api(
-            f"https://api.github.com/repos/{valid_repo}/issues/{valid_pr}/comments",
+            f"{self.api_base_url}/repos/{valid_repo}/issues/{valid_pr}/comments",
             {"body": self.build_summary_markdown(result)},
             auth_token,
             client,
