@@ -1,18 +1,18 @@
 {
   "metrics": {
     "scenarios": 15,
-    "impact_precision": 0.47058823529411764,
-    "impact_recall": 0.7619047619047619,
-    "impact_f1": 0.5818181818181817,
-    "evidence_precision": 0.22058823529411764,
-    "evidence_recall": 0.7142857142857143,
-    "evidence_f1": 0.33707865168539325,
+    "impact_precision": 0.4782608695652174,
+    "impact_recall": 0.7857142857142857,
+    "impact_f1": 0.5945945945945946,
+    "evidence_precision": 0.2318840579710145,
+    "evidence_recall": 0.7619047619047619,
+    "evidence_f1": 0.35555555555555557,
     "test_gap_precision": 0.42857142857142855,
     "test_gap_recall": 0.6818181818181818,
     "test_gap_f1": 0.5263157894736843,
     "irrelevant_selection_rate": 0.19047619047619047,
     "unsupported_claim_rate": 0.0,
-    "median_analysis_seconds": 0.137
+    "median_analysis_seconds": 0.035
   },
   "scenarios": [
     {
@@ -36,6 +36,7 @@
       "found": [
         "backend/integrations/billing.py",
         "backend/jobs/renewal_job.py",
+        "backend/models/subscription.py",
         "backend/services/billing_service.py",
         "backend/services/pause_preview.py"
       ],
@@ -43,9 +44,7 @@
         "backend/integrations/billing.py",
         "backend/services/pause_preview.py"
       ],
-      "missing": [
-        "backend/models/subscription.py"
-      ]
+      "missing": []
     },
     {
       "id": "invoice-processing-cancel",
