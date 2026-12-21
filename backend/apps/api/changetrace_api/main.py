@@ -8,6 +8,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any, cast
 
 import httpx
 from changetrace_schemas import (
@@ -159,7 +160,7 @@ async def secure_and_trace(request: Request, call_next):
             return response
         body.extend(chunk)
     # BaseHTTPMiddleware replays this cached body to FastAPI after middleware processing.
-    request._body = bytes(body)
+    cast(Any, request)._body = bytes(body)
 
     try:
         response = await call_next(request)
