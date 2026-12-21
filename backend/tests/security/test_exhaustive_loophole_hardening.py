@@ -29,14 +29,14 @@ from services.repository_analysis.analyzer import IndexedRepository, RepositoryA
 from services.retention.service import RetentionService, redact_credentials
 
 
-def test_repo_root_fallback_rejected_in_production(monkeypatch):
+def test_repo_root_fallback_rejected_in_production(monkeypatch, tmp_path):
     """Verify that in production, attempting to access files via repo_root fallback is strictly blocked."""
     hex64 = "a" * 64
     prod_settings = Settings(
         environment="production",
         auth_mode="oauth",
         local_repository_root="/configured/empty/path",
-        snapshot_storage_root="/var/snapshots",
+        snapshot_storage_root=str(tmp_path / "snapshots"),
         session_secret="b" * 64,
         github_webhook_secret="c" * 64,
         session_cookie_secure=True,
@@ -51,6 +51,7 @@ def test_repo_root_fallback_rejected_in_production(monkeypatch):
     monkeypatch.setattr("apps.api.changetrace_api.main.settings", prod_settings)
     with pytest.raises(ValueError, match="Repository path is outside configured repository roots"):
         _safe_local_path("pyproject.toml")
+    assert not (tmp_path / "snapshots").exists()
 
 
 def test_repo_root_blocks_sensitive_env_files_in_dev(monkeypatch, tmp_path):
