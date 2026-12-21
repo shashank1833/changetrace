@@ -73,48 +73,47 @@ class RepositoryAnalyzer:
         scan_started_at = time.monotonic()
         total_bytes = 0
         file_count = 0
-        import os
-        paths: list[Path] = []
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = sorted([d for d in dirnames if d not in IGNORED_PARTS and not d.startswith(".")])
-            for filename in filenames:
-                paths.append(Path(dirpath) / filename)
-        paths.sort()
-        for path in paths:
-            try:
+        visited_files = 0
+        try:
+            paths = self.sandbox.iter_files(root, IGNORED_PARTS, scan_started_at)
+            for path in paths:
+                visited_files += 1
+                if visited_files > self.sandbox.limits.max_files_count:
+                    max_fc = self.sandbox.limits.max_files_count
+                    index.parse_warnings.append(f"Reached max repository file count limit ({max_fc})")
+                    return index
                 self.sandbox.check_scan_timeout(scan_started_at)
-            except SandboxViolationError as exc:
-                index.parse_warnings.append(str(exc))
-                break
-            if path.is_symlink() or not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
-                continue
-            try:
-                self.sandbox.validate_path(path, root)
-                file_size = self.sandbox.check_file_size(path)
-            except SandboxViolationError as exc:
-                index.parse_warnings.append(f"Sandbox limit exceeded for {path}: {exc}")
-                continue
+                if path.is_symlink() or not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+                    continue
+                try:
+                    self.sandbox.validate_path(path, root)
+                    file_size = self.sandbox.check_file_size(path)
+                except SandboxViolationError as exc:
+                    index.parse_warnings.append(f"Sandbox limit exceeded for {path}: {exc}")
+                    continue
 
-            if file_count >= self.sandbox.limits.max_files_count:
-                max_fc = self.sandbox.limits.max_files_count
-                index.parse_warnings.append(f"Reached max file scan count limit ({max_fc})")
-                break
-            if total_bytes + file_size > self.sandbox.limits.max_total_bytes:
-                max_tb = self.sandbox.limits.max_total_bytes
-                index.parse_warnings.append(f"Reached max repository size limit ({max_tb} bytes)")
-                break
+                if file_count >= self.sandbox.limits.max_files_count:
+                    max_fc = self.sandbox.limits.max_files_count
+                    index.parse_warnings.append(f"Reached max file scan count limit ({max_fc})")
+                    return index
+                if total_bytes + file_size > self.sandbox.limits.max_total_bytes:
+                    max_tb = self.sandbox.limits.max_total_bytes
+                    index.parse_warnings.append(f"Reached max repository size limit ({max_tb} bytes)")
+                    return index
 
-            try:
-                text = path.read_text(encoding="utf-8")
-                self.sandbox.check_binary_content(text, path.name)
-            except (UnicodeDecodeError, OSError, SandboxViolationError) as exc:
-                index.parse_warnings.append(f"Skipped {path}: {exc}")
-                continue
+                try:
+                    text = path.read_text(encoding="utf-8")
+                    self.sandbox.check_binary_content(text, path.name)
+                except (UnicodeDecodeError, OSError, SandboxViolationError) as exc:
+                    index.parse_warnings.append(f"Skipped {path}: {exc}")
+                    continue
 
-            total_bytes += file_size
-            file_count += 1
-            relative = path.relative_to(root).as_posix()
-            self.index_file(index, relative, path.suffix.lower(), text)
+                total_bytes += file_size
+                file_count += 1
+                relative = path.relative_to(root).as_posix()
+                self.index_file(index, relative, path.suffix.lower(), text)
+        except SandboxViolationError as exc:
+            index.parse_warnings.append(str(exc))
         return index
 
     def index_file(self, index: IndexedRepository, relative: str, suffix: str, text: str) -> None:

@@ -5,9 +5,12 @@ import io
 import shutil
 import subprocess
 import tarfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
+
+from services.repository_analysis.sandbox import ParserSandbox, SandboxViolationError
 
 
 @dataclass(frozen=True)
@@ -19,11 +22,14 @@ class Snapshot:
 
 
 class SnapshotService:
+    def __init__(self, sandbox: ParserSandbox | None = None) -> None:
+        self.sandbox = sandbox or ParserSandbox()
+
     def from_local(self, path: Path) -> Snapshot:
         resolved = path.resolve()
         if not resolved.is_dir():
             raise ValueError("Repository path must be a directory")
-        content_digest = self._directory_hash(resolved)
+        content_digest = self._directory_hash(resolved, self.sandbox)
         commit = self._git_sha(resolved) or content_digest
         snapshot_id = f"snap-{content_digest[:12]}"
         return Snapshot(snapshot_id, resolved.name, commit, resolved)
@@ -51,7 +57,11 @@ class SnapshotService:
             err_text = exc.stderr if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
             clean_msg = err_text.replace(access_token, "[REDACTED]") if access_token else err_text
             raise RuntimeError(f"Git clone failed: {clean_msg}") from None
-        return self.from_local(target)
+        try:
+            return self.from_local(target)
+        except Exception:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
 
     def materialize_git_ref(self, repository: Path, commit_sha: str) -> tuple[Snapshot, TemporaryDirectory[str]]:
         if not commit_sha or not all(character in "0123456789abcdefABCDEF" for character in commit_sha):
@@ -89,20 +99,43 @@ class SnapshotService:
             return None
 
     @staticmethod
-    def _directory_hash(path: Path) -> str:
+    def _directory_hash(path: Path, sandbox: ParserSandbox | None = None) -> str:
+        path = path.resolve()
         digest = hashlib.sha256()
         ignored = {".git", "node_modules", ".venv", "venv", "dist", "build", "coverage", "__pycache__", ".emergent"}
-        import os
-        for root, dirs, files in os.walk(path):
-            dirs[:] = sorted([d for d in dirs if d not in ignored and not d.startswith(".")])
-            for filename in sorted(files):
-                file = Path(root) / filename
-                if file.is_symlink() or not file.is_file() or filename.startswith("."):
-                    continue
-                relative = file.relative_to(path)
-                digest.update(relative.as_posix().encode())
-                try:
-                    digest.update(file.read_bytes())
-                except OSError:
-                    continue
+        limits = sandbox or ParserSandbox()
+        started_at = time.monotonic()
+        total_bytes = 0
+        file_count = 0
+        for file in limits.iter_files(path, ignored, started_at):
+            limits.check_scan_timeout(started_at)
+            safe_file = limits.validate_path(file, path)
+            size = limits.check_file_size(safe_file)
+            if file_count >= limits.limits.max_files_count:
+                raise SandboxViolationError(f"Repository exceeds max file count ({limits.limits.max_files_count})")
+            if total_bytes + size > limits.limits.max_total_bytes:
+                raise SandboxViolationError(
+                    f"Repository exceeds max total size ({limits.limits.max_total_bytes} bytes)"
+                )
+            relative = safe_file.relative_to(path)
+            digest.update(relative.as_posix().encode())
+            file_bytes = 0
+            try:
+                with safe_file.open("rb") as content:
+                    while chunk := content.read(1024 * 1024):
+                        file_bytes += len(chunk)
+                        total_bytes += len(chunk)
+                        if file_bytes > limits.limits.max_file_size_bytes:
+                            raise SandboxViolationError(
+                                f"File {safe_file.name} exceeds max size "
+                                f"({limits.limits.max_file_size_bytes} bytes)"
+                            )
+                        if total_bytes > limits.limits.max_total_bytes:
+                            raise SandboxViolationError(
+                                f"Repository exceeds max total size ({limits.limits.max_total_bytes} bytes)"
+                            )
+                        digest.update(chunk)
+            except OSError as exc:
+                raise SandboxViolationError(f"Cannot read repository file {safe_file.name}: {exc}") from exc
+            file_count += 1
         return digest.hexdigest()

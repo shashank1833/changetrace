@@ -14,12 +14,21 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from services.retention.service import CREDENTIAL_PATTERNS
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from services.retention.service import CREDENTIAL_PATTERNS  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SAFE_LOCAL_ENV_FALLBACKS = {
+    "local-only-change-me",
+    "local-redis-pass",
+    "changetrace-secret-session-key-32chars",
+}
 EXCLUDE_DIRS = {
     ".git", ".venv", "venv", ".audit-venv", "node_modules", "dist",
-    "build", "__pycache__", ".gemini", "tests", "site-packages",
+    "build", "__pycache__", ".gemini", ".changetrace", "tests", "site-packages",
 }
 ALLOWED_EXTENSIONS = {
     ".py", ".ts", ".tsx", ".js", ".jsx", ".json", ".yaml", ".yml",
@@ -43,12 +52,19 @@ def scan_secrets(root: Path = REPO_ROOT) -> list[dict[str, Any]]:
                 continue
 
             for idx, line in enumerate(content.splitlines(), start=1):
-                # Skip comments indicating examples or mock tokens
-                if "mock" in line.lower() or "example" in line.lower() or "placeholder" in line.lower():
-                    continue
                 for pattern in CREDENTIAL_PATTERNS:
-                    match = pattern.search(line)
-                    if match:
+                    for match in pattern.finditer(line):
+                        secret_value = match.group(2) if pattern.groups >= 2 else match.group(0)
+                        if re.match(r"(?i)^(mock|example|placeholder)(?:[-_]|$)", secret_value):
+                            continue
+                        fallback_match = re.search(r"\$\{[^}:]+:-([^}]+)\}", line)
+                        if (
+                            fallback_match
+                            and fallback_match.group(1) in SAFE_LOCAL_ENV_FALLBACKS
+                            and match.group(0).endswith(fallback_match.group(1))
+                            and match.end() == fallback_match.end(1)
+                        ):
+                            continue
                         findings.append({
                             "type": "SECRET_EXPOSURE",
                             "file": path.relative_to(REPO_ROOT).as_posix(),
@@ -119,7 +135,7 @@ def audit_dependencies() -> list[dict[str, Any]]:
 
 
     # Check npm audit
-    npm_dir = REPO_ROOT / "apps" / "web"
+    npm_dir = REPO_ROOT / "frontend"
     if (npm_dir / "package.json").exists():
         try:
             res = subprocess.run(["npm", "audit", "--json"], capture_output=True, text=True, cwd=npm_dir, check=False)

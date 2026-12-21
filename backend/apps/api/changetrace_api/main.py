@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import ipaddress
 import logging
 import time
 import uuid
@@ -26,6 +27,7 @@ from sqlalchemy.orm import Session
 from services.feedback import FeedbackCalibrationEngine
 from services.reporting import ReportExporter
 from services.retention import RetentionService, sanitize_metadata
+from services.repository_analysis.sandbox import SandboxViolationError
 from workers.analysis import AnalysisPipeline
 
 from .config import get_settings
@@ -89,16 +91,44 @@ _rate_limiter = get_rate_limiter()
 _rate_windows = _rate_limiter._local_windows
 
 
+def _trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for value in settings.trusted_proxy_cidrs.split(","):
+        try:
+            networks.append(ipaddress.ip_network(value.strip(), strict=False))
+        except ValueError:
+            logger.error("Ignoring invalid trusted proxy CIDR: %s", value)
+    return networks
+
+
+def _client_rate_limit_key(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+    trusted_networks = _trusted_proxy_networks()
+    if not any(peer_ip in network for network in trusted_networks):
+        return peer
+
+    forwarded = request.headers.get("x-forwarded-for", "")
+    chain = [value.strip() for value in forwarded.split(",") if value.strip()] + [peer]
+    for value in reversed(chain):
+        try:
+            candidate = ipaddress.ip_address(value)
+        except ValueError:
+            continue
+        if any(candidate in network for network in trusted_networks):
+            continue
+        return str(candidate)
+    return peer
+
+
 @app.middleware("http")
 async def secure_and_trace(request: Request, call_next):
     request_id = request.headers.get("x-request-id", str(uuid.uuid4()))
     started = time.perf_counter()
-    direct_host = request.client.host if request.client else "unknown"
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded and _is_loopback(direct_host):
-        client_key = forwarded.split(",")[-1].strip()
-    else:
-        client_key = direct_host
+    client_key = _client_rate_limit_key(request)
 
     if not _rate_limiter.is_allowed(client_key, limit=settings.rate_limit_per_minute):
         response = JSONResponse(status_code=429, content={"detail": "Rate limit exceeded"})
@@ -122,12 +152,15 @@ async def secure_and_trace(request: Request, call_next):
             response = JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
             _set_security_headers(response, request_id)
             return response
-    elif request.method in {"POST", "PUT", "PATCH"}:
-        body_bytes = await request.body()
-        if len(body_bytes) > settings.max_request_body_bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > settings.max_request_body_bytes:
             response = JSONResponse(status_code=413, content={"detail": "Request body too large"})
             _set_security_headers(response, request_id)
             return response
+        body.extend(chunk)
+    # BaseHTTPMiddleware replays this cached body to FastAPI after middleware processing.
+    setattr(request, "_body", bytes(body))
 
     try:
         response = await call_next(request)
@@ -463,18 +496,20 @@ def sync_repository(
     from services.repository_analysis import SnapshotService
 
     is_remote_source = bool(repo.source_path and repo.source_path.startswith(("https://", "http://", "git@")))
-    if repo.source_path and not is_remote_source:
-        try:
+    try:
+        if repo.source_path and not is_remote_source:
             safe_path = _safe_local_path(repo.source_path)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        snapshot = SnapshotService().from_local(safe_path)
-    elif repo.github_url or is_remote_source:
-        url = repo.github_url or repo.source_path
-        snapshot = SnapshotService().clone_github(url, workspace_root=_snapshot_storage_root())
-        repo.source_path = str(snapshot.path)
-    else:
-        raise HTTPException(422, "Repository has no source")
+            snapshot = SnapshotService().from_local(safe_path)
+        elif repo.github_url or is_remote_source:
+            url = repo.github_url or repo.source_path
+            snapshot = SnapshotService().clone_github(url, workspace_root=_snapshot_storage_root())
+            repo.source_path = str(snapshot.path)
+        else:
+            raise HTTPException(422, "Repository has no source")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except SandboxViolationError as exc:
+        raise HTTPException(413, "Repository exceeds configured snapshot limits") from exc
     existing_snap = session.get(RepositorySnapshot, snapshot.id)
     final_snapshot_id = snapshot.id
     if existing_snap is None:

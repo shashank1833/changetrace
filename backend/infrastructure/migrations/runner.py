@@ -243,11 +243,9 @@ class MigrationRunner:
 
             if version in applied:
                 if applied[version] != checksum:
-                    logger.warning(
-                        "Migration %s checksum mismatch! Recorded: %s, Current: %s",
-                        version,
-                        applied[version],
-                        checksum,
+                    raise RuntimeError(
+                        f"Applied migration {version} checksum mismatch; restore the original migration file "
+                        "or add a new forward migration."
                     )
                 continue
 
@@ -300,12 +298,17 @@ class MigrationRunner:
         result = []
         for file in files:
             version = file.stem
-            is_applied = version in applied
+            current_checksum = hashlib.sha256(file.read_bytes()).hexdigest()
+            recorded_checksum = applied.get(version)
+            is_applied = recorded_checksum is not None
+            status = "PENDING" if not is_applied else "APPLIED"
+            if is_applied and recorded_checksum != current_checksum:
+                status = "MISMATCH"
             result.append(
                 {
                     "version": version,
-                    "status": "APPLIED" if is_applied else "PENDING",
-                    "checksum": applied.get(version, "N/A"),
+                    "status": status,
+                    "checksum": recorded_checksum or "N/A",
                 }
             )
         return result

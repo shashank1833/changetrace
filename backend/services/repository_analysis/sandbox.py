@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterator
 
 logger = logging.getLogger("changetrace.sandbox")
 
@@ -41,10 +43,10 @@ class SandboxLimits:
 
 
 class ParserSandbox:
-    """Enforces execution and resource boundaries on repository parsing."""
+    """Enforces configured repository size, path, and scan-time boundaries."""
 
     def __init__(self, limits: SandboxLimits | None = None) -> None:
-        self.limits = limits or SandboxLimits()
+        self.limits = limits or SandboxLimits.from_settings()
 
     def validate_path(self, path: Path, root: Path) -> Path:
         """Verify that path does not escape the repository boundary via symlinks or traversal."""
@@ -80,8 +82,50 @@ class ParserSandbox:
                 f"Repository scan exceeded max duration ({elapsed:.2f}s > {self.limits.max_scan_seconds:.2f}s)"
             )
 
+    def iter_files(self, root: Path, ignored_directories: set[str], scan_started_at: float) -> Iterator[Path]:
+        """Yield repository files in stable order with bounded directory enumeration."""
+        root = root.resolve()
+        pending = [root]
+        visited_entries = 0
+        max_entries = max(1, self.limits.max_files_count * 2)
+        while pending:
+            self.check_scan_timeout(scan_started_at)
+            directory = pending.pop()
+            subdirectories: list[Path] = []
+            files: list[Path] = []
+            try:
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        self.check_scan_timeout(scan_started_at)
+                        if entry.name.startswith("."):
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            if entry.name in ignored_directories:
+                                continue
+                            subdirectories.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            files.append(Path(entry.path))
+                        else:
+                            continue
+                        visited_entries += 1
+                        if visited_entries > max_entries:
+                            raise SandboxViolationError(
+                                f"Repository exceeds max traversal entry count ({max_entries})"
+                            )
+            except OSError as exc:
+                raise SandboxViolationError(f"Cannot enumerate repository directory {directory.name}: {exc}") from exc
+
+            subdirectories.sort(key=lambda path: path.name, reverse=True)
+            files.sort(key=lambda path: path.name)
+            pending.extend(subdirectories)
+            yield from files
+
     def apply_process_limits(self) -> None:
-        """Apply OS-level memory and descriptor limits on POSIX without killing server process."""
+        """Apply OS limits when called inside a dedicated parser process.
+
+        Do not call this from the API process: resource limits apply to the whole
+        process and can interfere with unrelated requests.
+        """
         if sys.platform != "win32":
             try:
                 import resource
