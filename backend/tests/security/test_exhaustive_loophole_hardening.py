@@ -31,15 +31,22 @@ from services.retention.service import RetentionService, redact_credentials
 
 def test_repo_root_fallback_rejected_in_production(monkeypatch):
     """Verify that in production, attempting to access files via repo_root fallback is strictly blocked."""
+    hex64 = "a" * 64
     prod_settings = Settings(
         environment="production",
         auth_mode="oauth",
         local_repository_root="/configured/empty/path",
         snapshot_storage_root="/var/snapshots",
-        secret_key="a" * 32,
-        session_secret="b" * 32,
-        github_webhook_secret="c" * 32,
+        session_secret="b" * 64,
+        github_webhook_secret="c" * 64,
         session_cookie_secure=True,
+        database_url=f"postgresql+psycopg://changetrace:{hex64}@postgres:5432/changetrace",
+        redis_url=f"redis://:{hex64}@redis:6379/0",
+        github_client_id="client-id",
+        github_client_secret="client-secret",
+        github_callback_url="https://changetrace.example.com/api/v1/auth/github/callback",
+        web_url="https://changetrace.example.com",
+        allowed_origins="https://changetrace.example.com",
     )
     monkeypatch.setattr("apps.api.changetrace_api.main.settings", prod_settings)
     with pytest.raises(ValueError, match="Repository path is outside configured repository roots"):
@@ -83,13 +90,20 @@ def test_security_headers_include_hsts_and_permissions_policy(monkeypatch):
     assert resp.headers["x-content-type-options"] == "nosniff"
 
     # Test HSTS under production settings
+    hex64 = "a" * 64
     prod_settings = Settings(
         environment="production",
         auth_mode="oauth",
         session_cookie_secure=True,
-        secret_key="a" * 32,
-        session_secret="b" * 32,
-        github_webhook_secret="c" * 32,
+        session_secret="b" * 64,
+        github_webhook_secret="c" * 64,
+        database_url=f"postgresql+psycopg://changetrace:{hex64}@postgres:5432/changetrace",
+        redis_url=f"redis://:{hex64}@redis:6379/0",
+        github_client_id="client-id",
+        github_client_secret="client-secret",
+        github_callback_url="https://changetrace.example.com/api/v1/auth/github/callback",
+        web_url="https://changetrace.example.com",
+        allowed_origins="https://changetrace.example.com",
     )
     monkeypatch.setattr("apps.api.changetrace_api.main.settings", prod_settings)
     resp_prod = Response()

@@ -26,8 +26,8 @@ from sqlalchemy.orm import Session
 
 from services.feedback import FeedbackCalibrationEngine
 from services.reporting import ReportExporter
-from services.retention import RetentionService, sanitize_metadata
 from services.repository_analysis.sandbox import SandboxViolationError
+from services.retention import RetentionService, sanitize_metadata
 from workers.analysis import AnalysisPipeline
 
 from .config import get_settings
@@ -47,7 +47,6 @@ from .models import (
 from .rate_limiter import get_rate_limiter
 from .security import (
     Principal,
-    _is_loopback,
     create_session,
     current_principal,
     oauth_state,
@@ -160,7 +159,7 @@ async def secure_and_trace(request: Request, call_next):
             return response
         body.extend(chunk)
     # BaseHTTPMiddleware replays this cached body to FastAPI after middleware processing.
-    setattr(request, "_body", bytes(body))
+    request._body = bytes(body)
 
     try:
         response = await call_next(request)

@@ -54,7 +54,7 @@ def test_production_config_rejects_insecure_settings():
     with pytest.raises(ValueError, match="CHANGETRACE_AUTH_MODE"):
         Settings(
             environment="production",
-            session_secret="a" * 32,
+            session_secret="a" * 64,
             session_cookie_secure=True,
             auth_mode="development",
         )
@@ -63,7 +63,7 @@ def test_production_config_rejects_insecure_settings():
     with pytest.raises(ValueError, match="CHANGETRACE_SESSION_COOKIE_SECURE"):
         Settings(
             environment="production",
-            session_secret="a" * 32,
+            session_secret="a" * 64,
             session_cookie_secure=False,
             auth_mode="oauth",
         )
