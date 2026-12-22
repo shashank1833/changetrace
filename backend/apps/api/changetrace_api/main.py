@@ -1134,9 +1134,10 @@ def plan(
     return {"steps": _result_for_change(str(change_id), session, principal).change_plan}
 
 
-def _snapshot_storage_root() -> Path:
+def _snapshot_storage_root(*, create: bool = True) -> Path:
     root = Path(settings.snapshot_storage_root).expanduser().resolve()
-    root.mkdir(parents=True, exist_ok=True)
+    if create:
+        root.mkdir(parents=True, exist_ok=True)
     return root
 
 
@@ -1167,7 +1168,7 @@ def _safe_local_path(source_path: str) -> Path:
     path = Path(source_path).expanduser().resolve()
     allowed_roots = (
         workspace_root,
-        _snapshot_storage_root(),
+        _snapshot_storage_root(create=False),
     )
     if any(path == root or root in path.parents for root in allowed_roots) and path.exists():
         return path
